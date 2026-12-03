@@ -95,6 +95,7 @@ type TpForm = {
 
 export default function Dashboard() {
   const [configured, setConfigured] = useState<boolean | null>(null);
+  const [loading, setLoading] = useState(true);
   const [setupMsg, setSetupMsg] = useState("");
   const [error, setError] = useState("");
   const [stats, setStats] = useState<StatsDTO | null>(null);
@@ -144,6 +145,7 @@ export default function Dashboard() {
       if (s.configured === false) {
         setConfigured(false);
         setSetupMsg(s.error || "Database not configured.");
+        setLoading(false);
         return;
       }
       setConfigured(true);
@@ -168,8 +170,10 @@ export default function Dashboard() {
       if (rp) setReport(rp.report);
       if (co) setCompanies(co.items || []);
       if (ac) setActivity(ac.items || []);
+      setLoading(false);
     } catch (e) {
       setError(String(e));
+      setLoading(false);
     }
   }, []);
 
@@ -285,6 +289,16 @@ export default function Dashboard() {
   const reqById = useMemo(() => Object.fromEntries(reqs.map((r) => [r._id, r])), [reqs]);
   const personById = useMemo(() => Object.fromEntries(people.map((p) => [p._id, p])), [people]);
   const toEstablish = useMemo(() => people.filter((p) => ["To Find", "To Contact", "Connecting"].includes(p.connectionStatus)), [people]);
+
+  // Requisitions stuck at Step 2: a New requisition with no contact person
+  // found yet for the company — these must shout at the top of the dashboard.
+  const needsContact = useMemo(() => reqs.filter((r) => {
+    if (r.status !== "New") return false;
+    return !people.some((p) => p.requisitionId === r._id || p.company === r.company);
+  }), [reqs, people]);
+  function openAddContact(req: RequisitionDTO) {
+    setPersonForm({ company: req.company, requisitionId: req._id, connectionStatus: "To Contact" });
+  }
   const statusCounts = useMemo(() => {
     const m: Record<string, number> = {};
     for (const p of people) m[p.connectionStatus] = (m[p.connectionStatus] || 0) + 1;
@@ -432,6 +446,23 @@ export default function Dashboard() {
         ))}
       </div>
 
+      {!loading && needsContact.length > 0 && (
+        <div className="needscontact" role="alert">
+          <div className="needscontact-main">
+            <span className="needscontact-badge">!</span>
+            <div>
+              <b>{needsContact.length} {needsContact.length === 1 ? "company needs" : "companies need"} a contact person</b>
+              <span className="needscontact-sub"> — {needsContact.map((r) => `${r.company} (${r.role})`).join(", ")} — Step 2: find who to contact at each company before you can follow up or book it.</span>
+            </div>
+          </div>
+          <div className="needscontact-btns">
+            {needsContact.map((r) => (
+              <button key={r._id} className="btn small" onClick={() => openAddContact(r)}>+ Add contact person — {r.company}</button>
+            ))}
+          </div>
+        </div>
+      )}
+
       <div className="tabs">
         <button className={tab === "today" ? "tab active" : "tab"} onClick={() => setTab("today")}>Today</button>
         <button className={tab === "requisitions" ? "tab active" : "tab"} onClick={() => setTab("requisitions")}>Requisitions</button>
@@ -441,6 +472,10 @@ export default function Dashboard() {
         <button className={tab === "reports" ? "tab active" : "tab"} onClick={() => setTab("reports")}>Reports</button>
       </div>
 
+      {loading ? (
+        <div className="loadingbox" role="status">Loading your requisitions…</div>
+      ) : (
+        <>
       {tab === "requisitions" && (
         <div className="stagecards">
           {STAGES.map((stage) => (
@@ -777,6 +812,12 @@ export default function Dashboard() {
                     <div className="meta">{daysAgo(r.stageUpdatedAt || r.updatedAt)} day(s) in {r.status}{r.assignedTo ? ` · ${r.assignedTo}` : ""}{r.deadline ? ` · due ${fmtDate(r.deadline)}` : ""}</div>
                     {(r.tags || []).map((t) => <span className="tag" key={t}>{t}</span>)}
                     <div className="meta" style={{ color: "var(--brand)", fontWeight: 700 }}>Next: {f.allDone ? "Done — referral sent" : f.next.label}</div>
+                    {f.next.act === "person" && !f.allDone && (
+                      <div className="nextaction">
+                        <b>Next: Find who to contact at this company.</b>
+                        <button className="btn small" onClick={(e) => { e.stopPropagation(); openAddContact(r); }}>+ Add contact person</button>
+                      </div>
+                    )}
                     {next && (
                       <button className="btn small" style={{ marginTop: 8 }} onClick={(e) => { e.stopPropagation(); moveStage(r, next); }}>
                         Move to {next} →
@@ -845,6 +886,8 @@ export default function Dashboard() {
         </div>
         {filteredCands.length === 0 && <p className="empty">No candidates yet.</p>}
       </section>)}
+        </>
+      )}
 
       {/* Requisition form */}
       {reqForm && (
@@ -968,6 +1011,21 @@ export default function Dashboard() {
             <p style={{ color: "var(--muted)" }}>{detail.source} · {detail.headcount} opening{detail.headcount > 1 ? "s" : ""} · {detail.location || ""} · {detail.budget || ""} · Received {fmtDate(detail.receivedDate)}{detail.assignedTo ? ` · Assigned to ${detail.assignedTo}` : ""}{detail.deadline ? ` · Deadline ${fmtDate(detail.deadline)}` : ""}</p>
             <p>{(detail.skills || []).map((s) => <span className="tag" key={s}>{s}</span>)}{(detail.tags || []).map((t) => <span className="tag" key={t}>#{t}</span>)}</p>
             {detail.notes && <p>{detail.notes}</p>}
+
+            {f.contacts.length === 0 && (
+              <div className="needscontact">
+                <div className="needscontact-main">
+                  <span className="needscontact-badge">!</span>
+                  <div>
+                    <b>No contact person yet — Step 2: Find who to contact at {detail.company}.</b>
+                    <span className="needscontact-sub"> Add the person you need to contact at this company, then you can follow up and book this requisition.</span>
+                  </div>
+                </div>
+                <div className="needscontact-btns">
+                  <button className="btn" onClick={() => setPersonForm({ company: detail.company, requisitionId: detail._id, connectionStatus: "To Contact" })}>+ Add contact person</button>
+                </div>
+              </div>
+            )}
 
             {/* Step-by-step progress */}
             <div className="stepper">
