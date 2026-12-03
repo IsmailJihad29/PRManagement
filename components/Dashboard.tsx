@@ -55,8 +55,14 @@ function stagePillClass(s: string) {
   return "pill " + (m[s] || "");
 }
 function stageColor(s: string) {
-  const m: Record<string, string> = { New: "#2563EB", Contacting: "#B45309", Booked: "#059669", Shortlisting: "#059669", Referred: "#059669", Closed: "#6B7280" };
+  const m: Record<string, string> = { New: "#7C3AED", Contacting: "#B45309", Booked: "#059669", Shortlisting: "#059669", Referred: "#059669", Closed: "#6B7280" };
   return m[s] || "#6B7280";
+}
+// Company names match case-insensitively, ignoring extra spaces —
+// "BJIT", "bjit" and " BJIT " are the same company. Same rule the
+// backend auto-attach uses, so the banner and the detail view agree.
+function sameCompany(a?: string, b?: string) {
+  return !!a && !!b && a.trim().toLowerCase() === b.trim().toLowerCase();
 }
 function normSkill(s: string) {
   return s.trim().toLowerCase();
@@ -182,6 +188,11 @@ export default function Dashboard() {
 
   const openDetail = useCallback(async (req: RequisitionDTO) => {
     setDetail(req);
+    // Clear the previous requisition's people/notes so the detail view
+    // never briefly shows stale contact data while the new one loads.
+    setDetailPeople([]);
+    setDetailTouch([]);
+    setDetailCands([]);
     try {
       const j = await api<{ people: PersonDTO[]; touchpoints: TouchpointDTO[]; candidates: CandidateDTO[] }>(`/api/requisitions/${req._id}`);
       setDetailPeople(j.people || []);
@@ -202,7 +213,9 @@ export default function Dashboard() {
   // ---- Step-by-step flow for one requisition ----
   const reqFlow = useCallback((req: RequisitionDTO) => {
     const linked = people.filter((p) => p.requisitionId === req._id);
-    const contacts = linked.length > 0 ? linked : people.filter((p) => p.company === req.company);
+    // A contact person of the same company counts even when they were
+    // linked to a different requisition of that company (auto-attach).
+    const contacts = linked.length > 0 ? linked : people.filter((p) => sameCompany(p.company, req.company));
     const connected = contacts.some((p) => ["Connected", "Active Partner"].includes(p.connectionStatus));
     const touches = allTouch.filter((t) => t.requisitionId === req._id);
     const cands = candidates.filter((c) => c.requisitionId === req._id);
@@ -312,9 +325,11 @@ export default function Dashboard() {
 
   // Requisitions stuck at Step 2: a New requisition with no contact person
   // found yet for the company — these must shout at the top of the dashboard.
+  // A person counts as attached when linked directly OR by company match
+  // (the same rule the backend auto-attach uses).
   const needsContact = useMemo(() => reqs.filter((r) => {
     if (r.status !== "New") return false;
-    return !people.some((p) => p.requisitionId === r._id || p.company === r.company);
+    return !people.some((p) => p.requisitionId === r._id || sameCompany(p.company, r.company));
   }), [reqs, people]);
   function openAddContact(req: RequisitionDTO) {
     setPersonForm({ company: req.company, requisitionId: req._id, connectionStatus: "To Contact" });
@@ -350,7 +365,7 @@ export default function Dashboard() {
     if (!personForm) return;
     if (personForm._id) await api(`/api/people/${personForm._id}`, { method: "PUT", body: JSON.stringify(personForm) });
     else await api("/api/people", { method: "POST", body: JSON.stringify(personForm) });
-    setPersonForm(null); load();
+    setPersonForm(null); load(); if (detail) openDetail(detail);
   }
   async function saveCand(e: React.FormEvent) {
     e.preventDefault();
@@ -478,7 +493,8 @@ export default function Dashboard() {
       <header className="dashhead">
         <div>
           <div className="kicker">PR · Partner Relation Management</div>
-          <h1>Dashboard</h1>
+          <h1>Hi, welcome back</h1>
+          <p className="hero-sub" style={{ marginTop: 8 }}>Here&rsquo;s what needs your attention today.</p>
         </div>
         <div className="headsearch">
           <input placeholder="Search company, role, skill…" value={reqSearch} onChange={(e) => setReqSearch(e.target.value)} />
@@ -1100,28 +1116,74 @@ export default function Dashboard() {
         const f = reqFlow(detail);
         const matches = matchingFor(detail);
         const next = nextStageOf(detail.status);
+        // Contacts for this requisition: the API already returns people
+        // linked directly AND people of the same company (auto-attach);
+        // fall back to the local company match while it loads.
+        const contacts = detailPeople.length > 0 ? detailPeople : f.contacts;
         return (
         <div className="modal-back" onClick={() => setDetail(null)}>
           <div className="modal modalwide" onClick={(e) => e.stopPropagation()}>
             <h2>{detail.company} — {detail.role}</h2>
-            <p style={{ color: "var(--muted)" }}>{detail.source} · {detail.headcount} opening{detail.headcount > 1 ? "s" : ""} · {detail.location || ""} · {detail.budget || ""} · Received {fmtDate(detail.receivedDate)}{detail.assignedTo ? ` · Assigned to ${detail.assignedTo}` : ""}{detail.deadline ? ` · Deadline ${fmtDate(detail.deadline)}` : ""}</p>
-            <p>{(detail.skills || []).map((s) => <span className="tag" key={s}>{s}</span>)}{(detail.tags || []).map((t) => <span className="tag" key={t}>#{t}</span>)}</p>
-            {detail.notes && <p>{detail.notes}</p>}
+            <p style={{ margin: "4px 0 0" }}><span className={stagePillClass(detail.status)}>{detail.status}</span> <span className="meta">Step {f.current + 1} of 6 · {FLOW_STEPS[f.current].title} · {daysAgo(detail.stageUpdatedAt || detail.updatedAt)} day(s) in {detail.status}</span></p>
 
-            {f.contacts.length === 0 && (
-              <div className="needscontact">
-                <div className="needscontact-main">
-                  <span className="needscontact-badge">!</span>
+            {/* ---- Contact person — FIRST thing in the detail view ---- */}
+            <div className="contactbox">
+              <h3>Contact person</h3>
+              {contacts.length === 0 ? (
+                <div className="nocontact-alert">
                   <div>
-                    <b>No contact person yet — Step 2: Find who to contact at {detail.company}.</b>
-                    <span className="needscontact-sub"> Add the person you need to contact at this company, then you can follow up and book this requisition.</span>
+                    <b>No contact person yet — find who to contact for this company.</b>
+                    <div className="meta">This requisition is at Step 2 of 6. Add the contact person, then you can follow up and book it.</div>
                   </div>
-                </div>
-                <div className="needscontact-btns">
                   <button className="btn" onClick={() => setPersonForm({ company: detail.company, requisitionId: detail._id, connectionStatus: "To Contact" })}>+ Add contact person</button>
                 </div>
-              </div>
-            )}
+              ) : (
+                <>
+                  {contacts.map((p) => (
+                    <div key={p._id} className="contactcard">
+                      <div>
+                        <b>{p.name}</b> · {p.role || "—"} · <span className={statusClass(p.connectionStatus)}>{p.connectionStatus}</span>
+                        <div className="meta">
+                          {p.email || "No email"}{p.phone ? ` · ${p.phone}` : ""}{p.whatsapp ? ` · WhatsApp ${p.whatsapp}` : ""}
+                        </div>
+                        {p.linkedin && <div className="meta"><a href={p.linkedin.startsWith("http") ? p.linkedin : `https://${p.linkedin}`} target="_blank" rel="noreferrer">LinkedIn profile →</a></div>}
+                        {p.notes && <div className="meta">{p.notes}</div>}
+                        <div className="meta">Touch history: {detailTouch.filter((t) => t.personId === p._id).length} conversation(s) with this person</div>
+                      </div>
+                      <div className="contactbtns">
+                        {p.phone && <a className="cbtn" href={`tel:${p.phone}`}>Call</a>}
+                        {p.whatsapp && <a className="cbtn" href={waLink(p.whatsapp)} target="_blank" rel="noreferrer">WhatsApp</a>}
+                        {p.email && <a className="cbtn" href={`mailto:${p.email}`}>Email</a>}
+                        {p.linkedin && <a className="cbtn" href={p.linkedin.startsWith("http") ? p.linkedin : `https://${p.linkedin}`} target="_blank" rel="noreferrer">LinkedIn</a>}
+                        <button className="linkbtn" onClick={() => openPersonDetail(p)}>Full history →</button>
+                      </div>
+                    </div>
+                  ))}
+                  <p className="attached-note">✓ Already attached — just contact them.</p>
+                </>
+              )}
+            </div>
+
+            {/* ---- Requisition details — everything that was entered ---- */}
+            <h3 style={{ marginTop: 20 }}>Requisition details</h3>
+            <div className="detailgrid">
+              <div><span>Company</span><b>{detail.company}</b></div>
+              <div><span>Role</span><b>{detail.role}</b></div>
+              <div><span>Source</span><b>{detail.source}</b></div>
+              <div><span>Source link</span>{detail.sourceLink ? <a href={detail.sourceLink.startsWith("http") ? detail.sourceLink : `https://${detail.sourceLink}`} target="_blank" rel="noreferrer">Open link →</a> : <b>—</b>}</div>
+              <div><span>Location</span><b>{detail.location || "—"}</b></div>
+              <div><span>Openings</span><b>{detail.headcount}</b></div>
+              <div><span>Priority</span><b>{detail.priority}</b></div>
+              <div><span>Budget / Salary</span><b>{detail.budget || "—"}</b></div>
+              <div><span>Skills</span>{(detail.skills || []).length > 0 ? (detail.skills || []).map((s) => <span className="tag" key={s}>{s}</span>) : <b>—</b>}</div>
+              <div><span>Tags</span>{(detail.tags || []).length > 0 ? (detail.tags || []).map((t) => <span className="tag" key={t}>#{t}</span>) : <b>—</b>}</div>
+              <div><span>Assigned to</span><b>{detail.assignedTo || "—"}</b></div>
+              <div><span>Deadline</span><b>{detail.deadline ? fmtDate(detail.deadline) : "—"}</b></div>
+              <div><span>Received date</span><b>{fmtDate(detail.receivedDate)}</b></div>
+              <div><span>Days in stage</span><b>{daysAgo(detail.stageUpdatedAt || detail.updatedAt)} day(s) in {detail.status}</b></div>
+              <div><span>Current stage</span><span className={stagePillClass(detail.status)}>{detail.status}</span></div>
+              <div><span>Notes</span><b>{detail.notes || "—"}</b></div>
+            </div>
 
             {/* Step-by-step progress */}
             <div className="stepper">
@@ -1149,19 +1211,6 @@ export default function Dashboard() {
               {next && <span className="meta">{NEXT_STAGE_MEANING[detail.status]}</span>}
             </div>
 
-            <h3 style={{ marginTop: 20 }}>Contacts</h3>
-            {detailPeople.length === 0 && <p style={{ color: "var(--muted)" }}>No contact person yet — step 2 is to add one and link it to this requisition.</p>}
-            {detailPeople.map((p) => (
-              <div key={p._id} style={{ padding: "8px 0", borderBottom: "1px solid var(--line)" }}>
-                <b>{p.name}</b> · {p.role || ""} · <span className={statusClass(p.connectionStatus)}>{p.connectionStatus}</span><br />
-                {p.email && <a href={`mailto:${p.email}`}>{p.email}</a>} {p.whatsapp && <a href={waLink(p.whatsapp)} target="_blank" rel="noreferrer">WhatsApp</a>} {p.phone && <a href={`tel:${p.phone}`}>{p.phone}</a>}
-                {p.linkedin && <> · <a href={p.linkedin.startsWith("http") ? p.linkedin : `https://${p.linkedin}`} target="_blank" rel="noreferrer">LinkedIn</a></>}
-                {p.notes && <div style={{ fontSize: 13, color: "var(--muted)" }}>{p.notes}</div>}
-                <div style={{ fontSize: 13, color: "var(--muted)" }}>Touch history: {detailTouch.filter((t) => t.personId === p._id).length} conversation(s) with this person</div>
-              </div>
-            ))}
-            <button className="btn secondary small" style={{ marginTop: 10 }} onClick={() => setPersonForm({ company: detail.company, requisitionId: detail._id, connectionStatus: "To Contact" })}>+ Add contact for this company</button>
-
             <h3 style={{ marginTop: 20 }}>Communication timeline</h3>
             {detailTouch.length === 0 && <p style={{ color: "var(--muted)" }}>No conversations logged yet. Log every call, WhatsApp and email here — who you spoke to, what they said, and what happens next.</p>}
             <ul className="timeline">
@@ -1180,7 +1229,7 @@ export default function Dashboard() {
                 </li>
               ))}
             </ul>
-            <button className="btn small" onClick={() => setTpForm({ type: "WhatsApp", date: new Date().toISOString().slice(0, 10), notes: "", outcome: "", nextStep: "", replyStatus: "Waiting for reply", nextFollowUpDate: "", personId: detailPeople[0]?._id || "", requisitionId: detail._id })}>+ Log a conversation</button>
+            <button className="btn small" onClick={() => setTpForm({ type: "WhatsApp", date: new Date().toISOString().slice(0, 10), notes: "", outcome: "", nextStep: "", replyStatus: "Waiting for reply", nextFollowUpDate: "", personId: contacts[0]?._id || "", requisitionId: detail._id })}>+ Log a conversation</button>
 
             <h3 style={{ marginTop: 20 }}>Matching candidates</h3>
             <p className="meta">Candidates in your database whose skills match this role ({(detail.skills || []).join(", ") || "no skills listed"}).</p>

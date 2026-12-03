@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { connectDB, dbNotConfiguredResponse, isDbConfigured } from "@/lib/mongodb";
 import { Person } from "@/lib/models";
+import { attachPersonToOpenRequisition } from "@/lib/autoAttach";
 
 export const dynamic = "force-dynamic";
 
@@ -39,7 +40,14 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "name and company are required" }, { status: 400 });
     }
     const item = await Person.create(body);
-    return NextResponse.json({ configured: true, item }, { status: 201 });
+    // Auto-attach: if this person was added without a linked requisition
+    // and the same company already has requisitions with no contact
+    // person, link them to the most recent one.
+    let autoAttachedRequisitionId: string | null = null;
+    if (!body.requisitionId) {
+      autoAttachedRequisitionId = await attachPersonToOpenRequisition(String(item._id), String(body.company));
+    }
+    return NextResponse.json({ configured: true, item, autoAttachedRequisitionId }, { status: 201 });
   } catch (e) {
     return NextResponse.json({ error: String(e) }, { status: 500 });
   }

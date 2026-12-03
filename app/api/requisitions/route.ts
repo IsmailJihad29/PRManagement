@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { connectDB, dbNotConfiguredResponse, isDbConfigured } from "@/lib/mongodb";
 import { Requisition } from "@/lib/models";
+import { attachExistingPerson } from "@/lib/autoAttach";
 
 export const dynamic = "force-dynamic";
 
@@ -59,7 +60,11 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "company and role are required" }, { status: 400 });
     }
     const item = await Requisition.create(body);
-    return NextResponse.json({ configured: true, item }, { status: 201 });
+    // Auto-attach: if this company already has a contact person, link
+    // them to this new requisition so it never shows up as "needs a
+    // contact person" — the detail view shows them as already attached.
+    const autoAttachedPersonId = await attachExistingPerson(String(body.company), String(item._id));
+    return NextResponse.json({ configured: true, item, autoAttachedPersonId }, { status: 201 });
   } catch (e) {
     return NextResponse.json({ error: String(e) }, { status: 500 });
   }

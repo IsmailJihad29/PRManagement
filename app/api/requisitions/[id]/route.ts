@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { connectDB, dbNotConfiguredResponse, isDbConfigured } from "@/lib/mongodb";
 import { Requisition, Person, Touchpoint, Candidate, logActivity } from "@/lib/models";
+import { companyNameRegex } from "@/lib/autoAttach";
 
 export const dynamic = "force-dynamic";
 
@@ -32,11 +33,24 @@ export async function GET(_req: NextRequest, { params }: { params: { id: string 
     await connectDB();
     const item = await Requisition.findById(params.id).lean();
     if (!item) return NextResponse.json({ error: "Not found" }, { status: 404 });
-    const [people, touchpoints, candidates] = await Promise.all([
+    const [directPeople, touchpoints, candidates] = await Promise.all([
       Person.find({ requisitionId: params.id }).sort({ updatedAt: -1 }).lean(),
       Touchpoint.find({ requisitionId: params.id }).sort({ date: -1 }).lean(),
       Candidate.find({ requisitionId: params.id }).sort({ updatedAt: -1 }).lean(),
     ]);
+    // Also include people of the same company (case-insensitive) — a
+    // contact person auto-attached to another requisition of this
+    // company is still this requisition's contact person.
+    const companyPeople = await Person.find({ company: companyNameRegex(String(item.company)) })
+      .sort({ updatedAt: -1 })
+      .lean();
+    const seen = new Set<string>();
+    const people = [...directPeople, ...companyPeople].filter((p) => {
+      const id = String(p._id);
+      if (seen.has(id)) return false;
+      seen.add(id);
+      return true;
+    });
     return NextResponse.json({ configured: true, item, people, touchpoints, candidates });
   } catch (e) {
     return NextResponse.json({ error: String(e) }, { status: 500 });
