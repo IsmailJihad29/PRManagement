@@ -117,7 +117,8 @@ export default function Dashboard() {
   const [showToEstablish, setShowToEstablish] = useState(false);
   const [candStatus, setCandStatus] = useState("");
   const [tab, setTab] = useState<Tab>("requisitions");
-  const [viewMode, setViewMode] = useState<"pipeline" | "list">("pipeline");
+  const [viewMode, setViewMode] = useState<"table" | "pipeline" | "list">("table");
+  const [stageFilter, setStageFilter] = useState<string>("All");
   const [companySearch, setCompanySearch] = useState("");
 
   const [reqForm, setReqForm] = useState<Partial<RequisitionDTO> & { skillsText?: string; tagsText?: string } | null>(null);
@@ -261,11 +262,21 @@ export default function Dashboard() {
     return { overdue, dueToday, waiting, newReqs, deadlineSoon, openTasks };
   }, [allTouch, reqs, tasks]);
 
-  const filteredReqs = useMemo(() => reqs.filter((r) => {
+  // Search + source filter first; the stage tabs filter on top of it.
+  const searchedReqs = useMemo(() => reqs.filter((r) => {
     if (source && r.source !== source) return false;
     if (reqSearch && !`${r.company} ${r.role} ${r.location || ""} ${(r.skills || []).join(" ")} ${(r.tags || []).join(" ")}`.toLowerCase().includes(reqSearch.toLowerCase())) return false;
     return true;
   }), [reqs, source, reqSearch]);
+
+  // Live counts for the stage tabs (respect search/source, not the stage tab itself).
+  const stageCounts = useMemo(() => {
+    const counts: Record<string, number> = { All: searchedReqs.length };
+    for (const s of STAGES) counts[s] = searchedReqs.filter((r) => r.status === s).length;
+    return counts;
+  }, [searchedReqs]);
+
+  const filteredReqs = useMemo(() => searchedReqs.filter((r) => stageFilter === "All" || r.status === stageFilter), [searchedReqs, stageFilter]);
 
   const filteredPeople = useMemo(() => people.filter((p) => {
     if (personStatus && p.connectionStatus !== personStatus) return false;
@@ -787,19 +798,63 @@ export default function Dashboard() {
         {filteredPeople.length === 0 && <p className="empty">No people match. Add a contact person for a company — even before there is a requisition.</p>}
       </section>)}
 
-      {/* ---- PIPELINE (screenshot: toolbar + board/list + empty state) ---- */}
+      {/* ---- REQUISITIONS — dashboard style: stage tabs + table (default) / cards / list ---- */}
       {tab === "requisitions" && (
       <div id="pipeline" className="anchor">
+        <div className="stagetabs" role="tablist" aria-label="Filter requisitions by stage">
+          {["All", ...STAGES].map((s) => (
+            <button key={s} className={stageFilter === s ? "stagetab active" : "stagetab"} onClick={() => setStageFilter(s)}>
+              {s}<span className="count">{stageCounts[s] ?? 0}</span>
+            </button>
+          ))}
+        </div>
         <div className="toolbar">
           <div className="viewtoggle">
+            <button className={viewMode === "table" ? "active" : ""} onClick={() => setViewMode("table")}>Table</button>
             <button className={viewMode === "pipeline" ? "active" : ""} onClick={() => setViewMode("pipeline")}>Pipeline</button>
             <button className={viewMode === "list" ? "active" : ""} onClick={() => setViewMode("list")}>List</button>
           </div>
           <input placeholder="Search company, role, skill…" value={reqSearch} onChange={(e) => setReqSearch(e.target.value)} />
           <select value={source} onChange={(e) => setSource(e.target.value)}><option value="">All sources</option>{SOURCES.map((s) => <option key={s}>{s}</option>)}</select>
         </div>
+        {viewMode === "table" && filteredReqs.length > 0 && (
+          <div className="reqtablewrap">
+            <table className="reqtable">
+              <thead><tr><th>Company</th><th>Role</th><th>Source</th><th>Contact person</th><th>Stage</th><th>Next step</th><th>Days in stage</th><th>Deadline</th><th>Actions</th></tr></thead>
+              <tbody>
+                {filteredReqs.map((r) => {
+                  const f = reqFlow(r);
+                  const next = nextStageOf(r.status);
+                  const contact = f.contacts[0];
+                  return (
+                    <tr key={r._id} onClick={() => openDetail(r)}>
+                      <td><b>{r.company}</b><div className="meta">{r.location || "—"}</div></td>
+                      <td>{r.role}<div className="meta">{r.headcount} opening{r.headcount > 1 ? "s" : ""}</div></td>
+                      <td><span className="pill">{r.source}</span></td>
+                      <td>
+                        {contact ? (
+                          <><b>{contact.name}</b><div className="meta">{contact.role || contact.connectionStatus}</div></>
+                        ) : (
+                          <><span className="nocontact">— No contact yet</span><br /><button className="linkbtn" onClick={(e) => { e.stopPropagation(); openAddContact(r); }}>+ Add contact person</button></>
+                        )}
+                      </td>
+                      <td><span className="pill">{r.status}</span></td>
+                      <td><div className="nextcell">Step {f.current + 1} of 6 · {FLOW_STEPS[f.current].title}</div><div className="meta">{f.allDone ? "Done — referral sent" : f.next.label}</div></td>
+                      <td>{daysAgo(r.stageUpdatedAt || r.updatedAt)} day(s)</td>
+                      <td>{r.deadline ? fmtDate(r.deadline) : "—"}</td>
+                      <td className="rowactions">
+                        {f.next.act === "person" && !f.allDone && <button className="btn small" onClick={(e) => { e.stopPropagation(); openAddContact(r); }}>+ Add contact person</button>}
+                        {next && <button className="btn secondary small" onClick={(e) => { e.stopPropagation(); moveStage(r, next); }}>Move to {next} →</button>}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
         <div className={viewMode === "pipeline" ? "board" : "board hidden"}>
-          {STAGES.map((stage) => (
+          {STAGES.filter((stage) => stageFilter === "All" || stage === stageFilter).map((stage) => (
             <div className="col" key={stage}>
               <h4>{stage} · {filteredReqs.filter((r) => r.status === stage).length}</h4>
               {filteredReqs.filter((r) => r.status === stage).map((r) => {
@@ -847,9 +902,19 @@ export default function Dashboard() {
         )}
         {filteredReqs.length === 0 && (
           <div className="emptycard">
-            <h3>No requisitions yet</h3>
-            <p>Add your first one — where did it come from, who&apos;s the contact, what role do they need filled?</p>
-            <button className="btn" onClick={() => setReqForm({ source: "Facebook", status: "New", priority: "Medium", headcount: 1, receivedDate: new Date().toISOString().slice(0, 10) })}>+ Add requisition</button>
+            {stageFilter === "All" && !reqSearch && !source ? (
+              <>
+                <h3>No requisitions yet</h3>
+                <p>Add your first one — where did it come from, who&apos;s the contact, what role do they need filled?</p>
+                <button className="btn" onClick={() => setReqForm({ source: "Facebook", status: "New", priority: "Medium", headcount: 1, receivedDate: new Date().toISOString().slice(0, 10) })}>+ Add requisition</button>
+              </>
+            ) : (
+              <>
+                <h3>No requisitions in {stageFilter === "All" ? "this filter" : stageFilter}</h3>
+                <p>Try a different stage, search or source.</p>
+                <button className="btn secondary" onClick={() => { setStageFilter("All"); setReqSearch(""); setSource(""); }}>Show all requisitions</button>
+              </>
+            )}
           </div>
         )}
       </div>)}
