@@ -78,8 +78,6 @@ async function safeApi<T>(url: string): Promise<T | null> {
   }
 }
 
-type Tab = "today" | "requisitions" | "people" | "candidates" | "companies" | "reports";
-
 type TpForm = {
   _id?: string;
   type: string;
@@ -116,7 +114,7 @@ export default function Dashboard() {
   const [personCompany, setPersonCompany] = useState("");
   const [showToEstablish, setShowToEstablish] = useState(false);
   const [candStatus, setCandStatus] = useState("");
-  const [tab, setTab] = useState<Tab>("requisitions");
+  const [nav, setNav] = useState("dashboard");
   const [viewMode, setViewMode] = useState<"table" | "pipeline" | "list">("table");
   const [stageFilter, setStageFilter] = useState<string>("All");
   const [companySearch, setCompanySearch] = useState("");
@@ -380,10 +378,8 @@ export default function Dashboard() {
     document.getElementById(id)?.scrollIntoView({ behavior: "smooth" });
   }
   function goTo(target: string) {
-    if (target === "people") setTab("people");
-    else if (target === "candidates") setTab("candidates");
-    else setTab("requisitions");
-    setTimeout(() => scrollTo(target), 50);
+    setNav(target);
+    scrollTo(target);
   }
 
   function parseCSV(text: string): Record<string, string>[] {
@@ -431,28 +427,56 @@ export default function Dashboard() {
   const monthMax = report ? Math.max(1, ...report.monthly.map((m) => m.requisitions)) : 1;
 
   return (
-    <div className="page">
-      {/* ---- Screenshot header ---- */}
-      <header className="hero">
+    <div className="shell">
+      <aside className="sidebar">
+        <div className="brand">
+          <span className="brandmark">PR</span>
+          <div>
+            <b>PR Partner</b>
+            <span>Relation Management</span>
+          </div>
+        </div>
+        <nav className="sidenav">
+          {[
+            { id: "dashboard", label: "Dashboard" },
+            { id: "today", label: "Today" },
+            { id: "requisitions", label: "Requisitions" },
+            { id: "people", label: "People" },
+            { id: "candidates", label: "Candidates" },
+            { id: "companies", label: "Companies" },
+            { id: "reports", label: "Reports" },
+          ].map((n) => (
+            <button key={n.id} className={nav === n.id ? "navitem active" : "navitem"} onClick={() => { setNav(n.id); scrollTo(n.id); }}>
+              {n.label}
+              {n.id === "today" && (today.overdue.length + today.dueToday.length > 0) && <span className="navcount">{today.overdue.length + today.dueToday.length}</span>}
+              {n.id === "requisitions" && needsContact.length > 0 && <span className="navcount">{needsContact.length}</span>}
+            </button>
+          ))}
+        </nav>
+        <button className="btn" style={{ width: "100%" }} onClick={() => setReqForm({ source: "Facebook", status: "New", priority: "Medium", headcount: 1, receivedDate: new Date().toISOString().slice(0, 10) })}>+ New requisition</button>
+        <button className="btn secondary" style={{ width: "100%", marginTop: 8 }} onClick={() => { setImportOpen(true); setImportPreview([]); setImportResult(""); }}>Import CSV</button>
+        <div className="sidefoot">
+          <span>{reqs.length} requisitions · {people.length} people</span>
+        </div>
+      </aside>
+
+      <div className="main">
+      <div className="page" id="dashboard">
+      <header className="dashhead">
         <div>
           <div className="kicker">PR · Partner Relation Management</div>
-          <h1>Partners, people<br />&amp; requisitions.</h1>
-          <p className="hero-sub">Collect a requisition, find out who to contact at that company, establish the connection — then follow up, book it, shortlist candidates and send the referral.</p>
+          <h1>Dashboard</h1>
         </div>
-        <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-          <button className="btn secondary" onClick={() => { setImportOpen(true); setImportPreview([]); setImportResult(""); }}>Import CSV</button>
+        <div className="headsearch">
+          <input placeholder="Search company, role, skill…" value={reqSearch} onChange={(e) => setReqSearch(e.target.value)} />
           <button className="btn" onClick={() => setReqForm({ source: "Facebook", status: "New", priority: "Medium", headcount: 1, receivedDate: new Date().toISOString().slice(0, 10) })}>+ New requisition</button>
         </div>
       </header>
 
-      <div className="steps">
+      <div className="slimsteps">
         {FLOW.map((s, i) => (
-          <span key={s.n} style={{ display: "flex", alignItems: "center", gap: 8 }}>
-            <button className="steppill" onClick={() => goTo(s.target)}>
-              <span className="stepnum">{s.n}</span>
-              {s.title}
-            </button>
-            {i < FLOW.length - 1 && <span className="steparrow">→</span>}
+          <span key={s.n} className="slimstep" onClick={() => goTo(s.target)}>
+            <span className="stepnum">{s.n}</span>{s.title}{i < FLOW.length - 1 && <span className="slimarrow">→</span>}
           </span>
         ))}
       </div>
@@ -474,31 +498,19 @@ export default function Dashboard() {
         </div>
       )}
 
-      <div className="sticky-tabs">
-        <div className="tabs">
-          <button className={tab === "today" ? "tab active" : "tab"} onClick={() => setTab("today")}>Today</button>
-          <button className={tab === "requisitions" ? "tab active" : "tab"} onClick={() => setTab("requisitions")}>Requisitions</button>
-          <button className={tab === "people" ? "tab active" : "tab"} onClick={() => setTab("people")}>People &amp; Connections</button>
-          <button className={tab === "candidates" ? "tab active" : "tab"} onClick={() => setTab("candidates")}>Candidates</button>
-          <button className={tab === "companies" ? "tab active" : "tab"} onClick={() => setTab("companies")}>Companies</button>
-          <button className={tab === "reports" ? "tab active" : "tab"} onClick={() => setTab("reports")}>Reports</button>
-        </div>
-      </div>
-
       {loading ? (
         <div className="loadingbox" role="status">Loading your requisitions…</div>
       ) : (
         <>
-      {tab === "requisitions" && (
-        <div className="stagecards">
-          {STAGES.map((stage) => (
-            <div className="stagecard" key={stage}>
-              <div className="n">{reqs.filter((r) => r.status === stage).length}</div>
-              <div className="l">{stage}</div>
-            </div>
-          ))}
-        </div>
-      )}
+      <div className="stagecards four">
+        {["New", "Contacting", "Booked", "Referred"].map((stage) => (
+          <div className="stagecard" key={stage}>
+            <div className="n">{reqs.filter((r) => r.status === stage).length}</div>
+            <div className="l">{stage}{stage === "Referred" ? ` · Placed ${stats?.placed ?? 0}` : ""}</div>
+          </div>
+        ))}
+      </div>
+      <p className="meta" style={{ margin: "-8px 0 20px" }}>Shortlisting {reqs.filter((r) => r.status === "Shortlisting").length} · Closed {reqs.filter((r) => r.status === "Closed").length} · {people.length} people · {candidates.length} candidates</p>
 
       {configured === false && (
         <div className="setup">
@@ -510,7 +522,7 @@ export default function Dashboard() {
       {error && <div className="setup"><p>{error}</p></div>}
 
       {/* ---- TODAY — what to do (always visible on the main tab) ---- */}
-      {(tab === "today" || tab === "requisitions") && (
+      {(
         <section className="card anchor" id="today">
           <div className="sectionhead">
             <div>
@@ -525,7 +537,6 @@ export default function Dashboard() {
               {today.overdue.slice(0, 5).map((t) => (
                 <div key={t._id} className="todayitem" onClick={() => { const r = reqById[t.requisitionId || ""]; if (r) openDetail(r); }}>
                   <b>{t.type}</b> — {t.personId && personById[t.personId] ? personById[t.personId].name : (t.requisitionId && reqById[t.requisitionId] ? reqById[t.requisitionId].company : "Follow-up")} · due {fmtDate(t.nextFollowUpDate)}
-                  {t.nextStep && <div className="meta">Next: {t.nextStep}</div>}
                 </div>
               ))}
               {today.overdue.length === 0 && <p className="meta">Nothing overdue. Good.</p>}
@@ -535,7 +546,6 @@ export default function Dashboard() {
               {today.dueToday.slice(0, 5).map((t) => (
                 <div key={t._id} className="todayitem" onClick={() => { const r = reqById[t.requisitionId || ""]; if (r) openDetail(r); }}>
                   <b>{t.type}</b> — {t.personId && personById[t.personId] ? personById[t.personId].name : (t.requisitionId && reqById[t.requisitionId] ? reqById[t.requisitionId].company : "Follow-up")}
-                  {t.nextStep && <div className="meta">Next: {t.nextStep}</div>}
                 </div>
               ))}
               {today.dueToday.length === 0 && <p className="meta">No follow-ups due today.</p>}
@@ -552,15 +562,11 @@ export default function Dashboard() {
             </div>
             <div className="todaycol">
               <h4>New requisitions · {today.newReqs.length}</h4>
-              {today.newReqs.slice(0, 5).map((r) => {
-                const f = reqFlow(r);
-                return (
-                  <div key={r._id} className="todayitem" onClick={() => openDetail(r)}>
-                    <b>{r.company} — {r.role}</b>
-                    <div className="meta">Next: {f.next.label}</div>
-                  </div>
-                );
-              })}
+              {today.newReqs.slice(0, 5).map((r) => (
+                <div key={r._id} className="todayitem" onClick={() => openDetail(r)}>
+                  <b>{r.company} — {r.role}</b>
+                </div>
+              ))}
               {today.newReqs.length === 0 && <p className="meta">No new requisitions.</p>}
             </div>
           </div>
@@ -607,7 +613,7 @@ export default function Dashboard() {
       )}
 
       {/* ---- REPORTS ---- */}
-      {tab === "reports" && (
+      {(
         <section className="card anchor" id="reports">
           <div className="sectionhead">
             <div>
@@ -622,14 +628,6 @@ export default function Dashboard() {
           {!report && <p className="empty">No report data yet — add requisitions and candidates first.</p>}
           {report && (
             <>
-              <div className="reportcards">
-                <div className="stagecard"><div className="n">{report.totalRequisitions}</div><div className="l">Requisitions</div></div>
-                <div className="stagecard"><div className="n">{report.placed}</div><div className="l">Placed</div></div>
-                <div className="stagecard"><div className="n">{report.activePartners}</div><div className="l">Active partners</div></div>
-                <div className="stagecard"><div className="n">{report.followUpsOverdue}</div><div className="l">Follow-ups overdue</div></div>
-                <div className="stagecard"><div className="n">{report.waitingForReply}</div><div className="l">Waiting for reply</div></div>
-              </div>
-
               <h3>Conversion — New → Booked → Referred → Placed</h3>
               <div className="funnel">
                 {[
@@ -690,7 +688,7 @@ export default function Dashboard() {
               <h3 style={{ marginTop: 20 }}>Recent activity</h3>
               {activity.length === 0 && <p className="meta">No activity logged yet.</p>}
               <ul className="activity">
-                {activity.slice(0, 15).map((a) => (
+                {activity.slice(0, 5).map((a) => (
                   <li key={a._id}><b>{a.action}</b>{a.entityLabel ? ` — ${a.entityLabel}` : ""}{a.details ? ` · ${a.details}` : ""} <span className="meta">· {fmtDate(a.createdAt)}</span></li>
                 ))}
               </ul>
@@ -700,7 +698,7 @@ export default function Dashboard() {
       )}
 
       {/* ---- COMPANIES / PARTNER PROFILES ---- */}
-      {tab === "companies" && (
+      {(
         <section className="card anchor" id="companies">
           <div className="sectionhead">
             <div>
@@ -729,7 +727,7 @@ export default function Dashboard() {
       )}
 
       {/* ---- PEOPLE & CONNECTIONS (tab) ---- */}
-      {tab === "people" && (
+      {(
       <section id="people" className="card anchor">
         <div className="sectionhead">
           <div>
@@ -799,8 +797,8 @@ export default function Dashboard() {
       </section>)}
 
       {/* ---- REQUISITIONS — dashboard style: stage tabs + table (default) / cards / list ---- */}
-      {tab === "requisitions" && (
-      <div id="pipeline" className="anchor">
+      {(
+      <section id="requisitions" className="anchor">
         <div className="stagetabs" role="tablist" aria-label="Filter requisitions by stage">
           {["All", ...STAGES].map((s) => (
             <button key={s} className={stageFilter === s ? "stagetab active" : "stagetab"} onClick={() => setStageFilter(s)}>
@@ -820,7 +818,7 @@ export default function Dashboard() {
         {viewMode === "table" && filteredReqs.length > 0 && (
           <div className="reqtablewrap">
             <table className="reqtable">
-              <thead><tr><th>Company</th><th>Role</th><th>Source</th><th>Contact person</th><th>Stage</th><th>Next step</th><th>Days in stage</th><th>Deadline</th><th>Actions</th></tr></thead>
+              <thead><tr><th>Company</th><th>Contact person</th><th>Stage</th><th>Next step</th><th>Action</th></tr></thead>
               <tbody>
                 {filteredReqs.map((r) => {
                   const f = reqFlow(r);
@@ -828,9 +826,7 @@ export default function Dashboard() {
                   const contact = f.contacts[0];
                   return (
                     <tr key={r._id} onClick={() => openDetail(r)}>
-                      <td><b>{r.company}</b><div className="meta">{r.location || "—"}</div></td>
-                      <td>{r.role}<div className="meta">{r.headcount} opening{r.headcount > 1 ? "s" : ""}</div></td>
-                      <td><span className="pill">{r.source}</span></td>
+                      <td><b>{r.company}</b><div className="meta">{r.role} · {r.source}{r.location ? ` · ${r.location}` : ""} · {r.headcount} opening{r.headcount > 1 ? "s" : ""}</div></td>
                       <td>
                         {contact ? (
                           <><b>{contact.name}</b><div className="meta">{contact.role || contact.connectionStatus}</div></>
@@ -839,9 +835,7 @@ export default function Dashboard() {
                         )}
                       </td>
                       <td><span className="pill">{r.status}</span></td>
-                      <td><div className="nextcell">Step {f.current + 1} of 6 · {FLOW_STEPS[f.current].title}</div><div className="meta">{f.allDone ? "Done — referral sent" : f.next.label}</div></td>
-                      <td>{daysAgo(r.stageUpdatedAt || r.updatedAt)} day(s)</td>
-                      <td>{r.deadline ? fmtDate(r.deadline) : "—"}</td>
+                      <td><div className="nextcell">Step {f.current + 1} of 6 · {FLOW_STEPS[f.current].title}</div><div className="meta">{f.allDone ? "Done — referral sent" : f.next.label}</div><div className="meta">{daysAgo(r.stageUpdatedAt || r.updatedAt)} day(s) in {r.status}{r.deadline ? ` · due ${fmtDate(r.deadline)}` : ""}</div></td>
                       <td className="rowactions">
                         {f.next.act === "person" && !f.allDone && <button className="btn small" onClick={(e) => { e.stopPropagation(); openAddContact(r); }}>+ Add contact person</button>}
                         {next && <button className="btn secondary small" onClick={(e) => { e.stopPropagation(); moveStage(r, next); }}>Move to {next} →</button>}
@@ -917,10 +911,10 @@ export default function Dashboard() {
             )}
           </div>
         )}
-      </div>)}
+      </section>)}
 
       {/* ---- CANDIDATES ---- */}
-      {tab === "candidates" && (
+      {(
       <section id="candidates" className="card anchor">
         <div className="sectionhead">
           <div>
@@ -1258,7 +1252,7 @@ export default function Dashboard() {
             <h3 style={{ marginTop: 18 }}>Placement history</h3>
             <p className="meta">{companyDetail.placed} candidate(s) placed at this company. Candidates sent as referrals count toward the Reports → Placements by company table.</p>
             <div className="actions">
-              <button className="btn secondary" onClick={() => { setCompanyDetail(null); setTab("people"); setPersonCompany(companyDetail.company); }}>View people</button>
+              <button className="btn secondary" onClick={() => { setCompanyDetail(null); setPersonCompany(companyDetail.company); setNav("people"); scrollTo("people"); }}>View people</button>
               <button className="btn" onClick={() => setCompanyDetail(null)}>Close</button>
             </div>
           </div>
@@ -1289,6 +1283,8 @@ export default function Dashboard() {
           </div>
         </div>
       )}
+      </div>
+      </div>
     </div>
   );
 }

@@ -37,7 +37,7 @@
   --dark:#1D1D1F;
 }
 *{box-sizing:border-box}
-html{scroll-padding-top:var(--sticky-stack)}
+html{scroll-padding-top:76px}
 html,body{margin:0;padding:0;color:var(--ink);
   font-family:-apple-system,BlinkMacSystemFont,"SF Pro Display","SF Pro Text",Inter,system-ui,"Segoe UI",Roboto,Arial,sans-serif;
   -webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility}
@@ -123,7 +123,7 @@ label{font-size:12px;font-weight:600;color:var(--muted);display:block;margin:12p
    = 72px), so its top edge sits exactly flush against the bottom
    of the opaque wrapper — no transparent gap between the bars.
    z-index below the tabs wrapper, above the scrolling content. */
-.toolbar{position:sticky;top:calc(12px + var(--tabs-h) + 12px);z-index:30;display:flex;gap:10px;flex-wrap:wrap;margin-bottom:16px;align-items:center;
+.toolbar{position:sticky;top:0;z-index:30;display:flex;gap:10px;flex-wrap:wrap;margin-bottom:16px;align-items:center;
   background:var(--glass-sticky);border:1px solid var(--glass-border);border-radius:16px;padding:10px;box-shadow:0 8px 30px rgba(29,29,31,.10),0 1px 0 rgba(29,29,31,.08);
   -webkit-backdrop-filter:blur(24px) saturate(180%);backdrop-filter:blur(24px) saturate(180%)}
 .viewtoggle{display:inline-flex;background:rgba(29,29,31,.06);border-radius:999px;padding:3px;flex-shrink:0}
@@ -142,7 +142,7 @@ label{font-size:12px;font-weight:600;color:var(--muted);display:block;margin:12p
 .card h2{margin:0 0 4px;font-size:20px;font-weight:700;letter-spacing:-.02em}.card .sub{color:var(--muted);font-size:13px;margin:0 0 14px}
 .sectionhead{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap;margin-bottom:12px}
 .sectionhead h2{margin:0;font-size:22px;font-weight:700;letter-spacing:-.02em}
-.anchor{scroll-margin-top:var(--sticky-stack)}
+.anchor{scroll-margin-top:76px}
 .callout{background:var(--accent-soft);border-color:var(--accent-line);border-radius:16px;padding:12px 14px;margin-bottom:14px;font-size:14px;color:var(--ink)}
 .callout .linkbtn{margin-left:8px}
 
@@ -267,7 +267,7 @@ th{font-size:12px;text-transform:uppercase;letter-spacing:.04em;color:var(--mute
 @media(max-width:900px){.stepper{grid-template-columns:repeat(2,1fr)}.reportgrid{grid-template-columns:1fr}.funnellabel{flex-basis:130px}}
 @media(max-width:640px){.stepper{grid-template-columns:1fr}.barlabel{flex-basis:80px}}
 @media(max-width:900px){.stagecards{grid-template-columns:repeat(3,1fr)}.hero h1{font-size:40px}}
-@media(max-width:640px){.stagecards{grid-template-columns:repeat(2,1fr)}.page{padding:24px 16px}.hero h1{font-size:34px}.grid2{grid-template-columns:1fr}.sticky-tabs{padding:8px 0;margin-bottom:12px}.toolbar{top:calc(8px + var(--tabs-h) + 8px)}.anchor{scroll-margin-top:calc(8px + var(--tabs-h) + 8px + 62px + 12px)}}
+@media(max-width:640px){.stagecards{grid-template-columns:repeat(2,1fr)}.page{padding:24px 16px}.hero h1{font-size:34px}.grid2{grid-template-columns:1fr}.toolbar{position:static}.anchor{scroll-margin-top:12px}}
 
 /* ---- Dashboard stage tabs + table view for requisitions ----
    Stage tabs filter the table AND the Pipeline cards AND the List.
@@ -283,7 +283,7 @@ th{font-size:12px;text-transform:uppercase;letter-spacing:.04em;color:var(--mute
 
 .reqtablewrap{background:var(--glass);border:1px solid var(--glass-border);border-radius:20px;box-shadow:var(--shadow);overflow-x:auto;margin-bottom:16px;
   -webkit-backdrop-filter:blur(20px) saturate(180%);backdrop-filter:blur(20px) saturate(180%)}
-table.reqtable{width:100%;min-width:1020px;border-collapse:collapse;font-size:14px}
+table.reqtable{width:100%;min-width:760px;border-collapse:collapse;font-size:14px}
 .reqtable th{padding:14px 14px 10px;text-align:left;font-size:11px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);border-bottom:1px solid var(--line);white-space:nowrap}
 .reqtable td{padding:14px;border-bottom:1px solid var(--line);vertical-align:top}
 .reqtable tbody tr{cursor:pointer}
@@ -295,3 +295,48 @@ table.reqtable{width:100%;min-width:1020px;border-collapse:collapse;font-size:14
 .reqtable .nextcell{font-weight:600;font-size:13px;line-height:1.4}
 .reqtable .rowactions{white-space:nowrap}
 .reqtable .rowactions .btn{margin:2px 6px 2px 0}
+
+/* ---- Proper dashboard: fixed side navbar + single page ----
+   One navigation only: the sidebar. The old top tab bar is gone.
+   Sections stack in one page: Dashboard header -> 4 stats ->
+   needs-attention banner -> Today -> Requisitions table ->
+   People -> Candidates -> Companies -> Reports. */
+.shell{display:flex;align-items:flex-start}
+.sidebar{position:sticky;top:0;height:100vh;width:240px;flex-shrink:0;padding:28px 16px;display:flex;flex-direction:column;gap:14px;background:var(--glass);border-right:1px solid var(--glass-border);z-index:40;
+  -webkit-backdrop-filter:blur(20px) saturate(180%);backdrop-filter:blur(20px) saturate(180%)}
+.brand{display:flex;align-items:center;gap:10px;padding:2px 6px 8px}
+.brandmark{width:40px;height:40px;border-radius:12px;background:var(--accent);color:#fff;display:flex;align-items:center;justify-content:center;font-weight:800;font-size:15px;flex-shrink:0}
+.brand b{display:block;font-size:16px;letter-spacing:-.01em}
+.brand span{display:block;font-size:11px;color:var(--muted)}
+.sidenav{display:flex;flex-direction:column;gap:2px}
+.navitem{display:flex;align-items:center;justify-content:space-between;gap:8px;width:100%;text-align:left;border:0;background:transparent;padding:11px 12px;border-radius:12px;font-weight:600;font-size:14px;color:var(--muted-strong)}
+.navitem:hover{background:rgba(29,29,31,.05);color:var(--ink)}
+.navitem.active{background:var(--accent);color:#fff;box-shadow:0 4px 14px rgba(0,113,227,.28)}
+.navcount{min-width:22px;text-align:center;padding:2px 7px;border-radius:999px;background:rgba(0,113,227,.14);color:var(--accent);font-size:11px;font-weight:700}
+.navitem.active .navcount{background:rgba(255,255,255,.25);color:#fff}
+.sidefoot{margin-top:auto;font-size:12px;color:var(--muted);padding:0 6px}
+.main{flex:1;min-width:0}
+.main .page{max-width:1060px}
+.dashhead{display:flex;justify-content:space-between;align-items:flex-end;gap:16px;flex-wrap:wrap;margin-bottom:14px}
+.dashhead h1{font-size:34px;line-height:1.1;margin:0;font-weight:700;letter-spacing:-.03em}
+.dashhead .kicker{margin-bottom:6px}
+.headsearch{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.headsearch input{width:280px;max-width:100%}
+.slimsteps{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:20px}
+.slimstep{display:inline-flex;align-items:center;gap:6px;font-size:12.5px;font-weight:600;color:var(--muted-strong);cursor:pointer;padding:6px 10px 6px 6px;border-radius:999px;background:var(--glass);border:1px solid var(--glass-border)}
+.slimstep:hover{border-color:var(--accent);color:var(--ink)}
+.slimstep .stepnum{width:20px;height:20px;font-size:11px}
+.slimarrow{color:var(--muted);margin-left:4px}
+.stagecards.four{grid-template-columns:repeat(4,1fr)}
+@media(max-width:900px){
+  .shell{flex-direction:column}
+  .sidebar{position:sticky;top:0;width:100%;height:auto;flex-direction:row;flex-wrap:wrap;align-items:center;padding:10px 12px;border-right:0;border-bottom:1px solid var(--glass-border);gap:8px}
+  .brand{padding:0}
+  .sidenav{flex-direction:row;overflow-x:auto;scrollbar-width:none;flex:1}
+  .sidenav::-webkit-scrollbar{display:none}
+  .navitem{white-space:nowrap;width:auto}
+  .sidebar .btn{width:auto!important;margin-top:0!important}
+  .sidefoot{display:none}
+  .main{width:100%}
+  .stagecards.four{grid-template-columns:repeat(2,1fr)}
+}
