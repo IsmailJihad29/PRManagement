@@ -316,20 +316,39 @@ th{font-size:12px;text-transform:uppercase;letter-spacing:.04em;color:var(--mute
 .recentnext{font-size:13px;color:var(--muted-strong);text-align:right;max-width:280px;line-height:1.45}
 @media(max-width:640px){.recentrow{flex-wrap:wrap}.recentnext{text-align:left;max-width:none;flex-basis:100%}}
 
+/* ---- Requisitions table: roomy rows, avatars, clear hierarchy ----
+   Cell padding 18px vertical / 20px horizontal so rows feel airy.
+   No zebra striping — hover tint only. */
 .reqtablewrap{background:var(--glass);border:1px solid var(--glass-border);border-radius:20px;box-shadow:var(--shadow);overflow-x:auto;margin-bottom:16px;
   -webkit-backdrop-filter:blur(20px) saturate(180%);backdrop-filter:blur(20px) saturate(180%)}
-table.reqtable{width:100%;min-width:760px;border-collapse:collapse;font-size:14px}
-.reqtable th{padding:14px 14px 10px;text-align:left;font-size:11px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);border-bottom:1px solid var(--line);white-space:nowrap}
-.reqtable td{padding:14px;border-bottom:1px solid var(--line);vertical-align:top}
+table.reqtable{width:100%;min-width:860px;border-collapse:collapse;font-size:14px}
+.reqtable th{padding:18px 20px 14px;text-align:left;font-size:11px;text-transform:uppercase;letter-spacing:.09em;color:var(--muted);border-bottom:1px solid var(--line);white-space:nowrap}
+.reqtable td{padding:18px 20px;border-bottom:1px solid #F5F5F2;vertical-align:middle}
 .reqtable tbody tr{cursor:pointer}
-.reqtable tbody tr:hover{background:var(--accent-soft)}
+.reqtable tbody tr:hover{background:#FAF9FF}
 .reqtable tbody tr:last-child td{border-bottom:0}
-.reqtable .pill{margin-left:0}
+.reqtable .pill{margin-left:0;font-size:12px;padding:5px 12px}
+.reqtable .pill .dot{width:7px;height:7px;border-radius:50%;display:inline-block;margin-right:6px;vertical-align:1px}
 .reqtable .meta{margin-top:3px}
 .reqtable .nocontact{color:var(--muted);font-weight:600;font-size:13px}
-.reqtable .nextcell{font-weight:600;font-size:13px;line-height:1.4}
+.reqtable .nocontact .dot{width:7px;height:7px;border-radius:50%;display:inline-block;margin-right:6px;vertical-align:1px}
+.reqtable .nextsteplabel{font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);margin-bottom:3px}
+.reqtable .nextcell{font-weight:600;font-size:14px;line-height:1.45}
 .reqtable .rowactions{white-space:nowrap}
 .reqtable .rowactions .btn{margin:2px 6px 2px 0}
+/* Company / contact avatar cells: rounded-square company avatar,
+   circular person avatar, bold name + muted subtext */
+.cellcompany{display:flex;align-items:center;gap:12px;min-width:0}
+.cellavatar{width:40px;height:40px;flex:0 0 40px;border-radius:12px;background:var(--violet-soft);color:var(--accent);font-size:13px;font-weight:800;display:flex;align-items:center;justify-content:center;letter-spacing:.02em}
+.cellavatar.round{border-radius:50%}
+.cellmain{min-width:0}
+.cellmain b{font-size:15px}
+.cellmain .meta{margin-top:3px;line-height:1.4}
+/* View button — violet-tinted, clearly tappable */
+.viewbtn{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--violet-line);background:var(--violet-soft);color:var(--accent);font:inherit;font-size:13px;font-weight:700;padding:8px 14px;border-radius:10px;cursor:pointer;white-space:nowrap}
+.viewbtn:hover{background:var(--accent-soft-strong)}
+/* Extra breathing room between the requisitions toolbar and the table */
+.reqtoolbar{margin-bottom:22px}
 
 /* ---- Dashboard: white side navbar (reference style) ----
    White sidebar, ink text, violet active pill. The sidebar switches

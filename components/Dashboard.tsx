@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import type { ActivityDTO, CandidateDTO, CompanyDTO, PersonDTO, ReportDTO, RequisitionDTO, StatsDTO, TaskDTO, TouchpointDTO } from "@/lib/types";
 import RequisitionDetailView from "./RequisitionDetailView";
+import { Icon, initials } from "./icons";
 
 const STAGES = ["New", "Contacting", "Booked", "Shortlisting", "Referred", "Closed"];
 const SOURCES = ["Facebook", "WhatsApp", "Instagram", "LinkedIn", "Other"];
@@ -858,7 +859,7 @@ export default function Dashboard() {
             </button>
           ))}
         </div>
-        <div className="toolbar">
+        <div className="toolbar reqtoolbar">
           <div className="viewtoggle">
             <button className={viewMode === "table" ? "active" : ""} onClick={() => setViewMode("table")}>Table</button>
             <button className={viewMode === "pipeline" ? "active" : ""} onClick={() => setViewMode("pipeline")}>Pipeline</button>
@@ -878,17 +879,36 @@ export default function Dashboard() {
                   const contact = f.contacts[0];
                   return (
                     <tr key={r._id} onClick={() => openDetail(r)}>
-                      <td><b>{r.company}</b><div className="meta">{r.role} · {r.source}{r.location ? ` · ${r.location}` : ""} · {r.headcount} opening{r.headcount > 1 ? "s" : ""}</div></td>
+                      <td>
+                        <div className="cellcompany">
+                          <span className="cellavatar">{initials(r.company)}</span>
+                          <div className="cellmain">
+                            <b>{r.company}</b>
+                            <div className="meta">{r.role} · {r.source}{r.location ? ` · ${r.location}` : ""} · {r.headcount} opening{r.headcount > 1 ? "s" : ""}</div>
+                          </div>
+                        </div>
+                      </td>
                       <td>
                         {contact ? (
-                          <><b>{contact.name}</b><div className="meta">{contact.role || contact.connectionStatus}</div></>
+                          <div className="cellcompany">
+                            <span className="cellavatar round">{initials(contact.name)}</span>
+                            <div className="cellmain">
+                              <b>{contact.name}</b>
+                              <div className="meta">{contact.role || contact.connectionStatus}</div>
+                            </div>
+                          </div>
                         ) : (
-                          <><span className="nocontact">— No contact yet</span><br /><button className="linkbtn" onClick={(e) => { e.stopPropagation(); openAddContact(r); }}>+ Add contact person</button></>
+                          <><span className="nocontact"><span className="dot" style={{ background: "var(--stage-contacting)" }} />— No contact yet</span><br /><button className="linkbtn" onClick={(e) => { e.stopPropagation(); openAddContact(r); }}>+ Add contact person</button></>
                         )}
                       </td>
-                      <td><span className={stagePillClass(r.status)}>{r.status}</span></td>
-                      <td><div className="nextcell">Step {f.current + 1} of 6 · {FLOW_STEPS[f.current].title}</div><div className="meta">{f.allDone ? "Done — referral sent" : f.next.label}</div><div className="meta">{daysAgo(r.stageUpdatedAt || r.updatedAt)} day(s) in {r.status}{r.deadline ? ` · due ${fmtDate(r.deadline)}` : ""}</div></td>
+                      <td><span className={stagePillClass(r.status)}><span className="dot" style={{ background: stageColor(r.status) }} />{r.status}</span></td>
+                      <td>
+                        <div className="nextsteplabel">Step {f.current + 1} of 6 · {FLOW_STEPS[f.current].title}</div>
+                        <div className="nextcell">{f.allDone ? "Done — referral sent" : f.next.label}</div>
+                        <div className="meta">{daysAgo(r.stageUpdatedAt || r.updatedAt)} day(s) in {r.status}{r.deadline ? ` · due ${fmtDate(r.deadline)}` : ""}</div>
+                      </td>
                       <td className="rowactions">
+                        <button className="viewbtn" onClick={(e) => { e.stopPropagation(); openDetail(r); }}>View <Icon name="arrow" size={14} /></button>
                         {f.next.act === "person" && !f.allDone && <button className="btn small" onClick={(e) => { e.stopPropagation(); openAddContact(r); }}>+ Add contact person</button>}
                         {next && <button className="btn secondary small" onClick={(e) => { e.stopPropagation(); moveStage(r, next); }}>Move to {next} →</button>}
                       </td>
