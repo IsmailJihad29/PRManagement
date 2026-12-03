@@ -17,6 +17,14 @@
   --line:rgba(29,29,31,.12);
   --glass:rgba(255,255,255,.65);
   --glass-strong:rgba(255,255,255,.82);
+  /* sticky bars need near-opaque glass so cards scrolling underneath
+     never show through and look like overlap */
+  --glass-sticky:rgba(255,255,255,.88);
+  /* measured tabs-bar height: 4px padding + 40px tab min-height + 4px padding */
+  --tabs-h:48px;
+  /* bottom edge of the stuck stack (tabs + gap + toolbar) + 12px breathing room:
+     12 top + 48 tabs + 12 gap + 62 toolbar + 12 = 146px */
+  --sticky-stack:calc(12px + var(--tabs-h) + 12px + 62px + 12px);
   --glass-border:rgba(255,255,255,.7);
   --shadow:0 8px 30px rgba(29,29,31,.08);
   --shadow-lg:0 24px 60px rgba(29,29,31,.16);
@@ -29,6 +37,7 @@
   --dark:#1D1D1F;
 }
 *{box-sizing:border-box}
+html{scroll-padding-top:var(--sticky-stack)}
 html,body{margin:0;padding:0;color:var(--ink);
   font-family:-apple-system,BlinkMacSystemFont,"SF Pro Display","SF Pro Text",Inter,system-ui,"Segoe UI",Roboto,Arial,sans-serif;
   -webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility}
@@ -86,9 +95,12 @@ label{font-size:12px;font-weight:600;color:var(--muted);display:block;margin:12p
 .stepnum{width:24px;height:24px;border-radius:999px;background:var(--accent);color:#fff;display:flex;align-items:center;justify-content:center;font-weight:700;font-size:12px;flex-shrink:0}
 .steparrow{color:var(--muted);font-size:14px}
 
-/* ---- Tabs: sticky glass pill bar, active tab is solid accent ---- */
-.tabs{position:sticky;top:12px;z-index:30;display:inline-flex;background:var(--glass);border:1px solid var(--glass-border);border-radius:999px;padding:4px;gap:4px;margin-bottom:20px;box-shadow:var(--shadow);
-  -webkit-backdrop-filter:blur(20px) saturate(180%);backdrop-filter:blur(20px) saturate(180%)}
+/* ---- Tabs: sticky glass pill bar, active tab is solid accent ----
+   Near-opaque glass + strong blur so cards scrolling underneath never
+   show through; z-index above the toolbar, which sits below it. */
+.tabs{position:sticky;top:12px;z-index:40;display:inline-flex;max-width:100%;overflow-x:auto;scrollbar-width:none;background:var(--glass-sticky);border:1px solid var(--glass-border);border-radius:999px;padding:4px;gap:4px;margin-bottom:20px;box-shadow:0 8px 30px rgba(29,29,31,.10),0 1px 0 rgba(29,29,31,.08);
+  -webkit-backdrop-filter:blur(24px) saturate(180%);backdrop-filter:blur(24px) saturate(180%)}
+.tabs::-webkit-scrollbar{display:none}
 .tab{border:0;background:transparent;padding:10px 22px;border-radius:999px;font-weight:700;font-size:14px;color:var(--ink);min-height:40px}
 .tab.active{background:var(--accent);color:#fff;box-shadow:0 2px 10px rgba(0,113,227,.35)}
 
@@ -98,10 +110,13 @@ label{font-size:12px;font-weight:600;color:var(--muted);display:block;margin:12p
 .stagecard .n{font-size:34px;font-weight:700;letter-spacing:-.02em}
 .stagecard .l{font-size:11px;letter-spacing:.08em;color:var(--muted);text-transform:uppercase;margin-top:6px;font-weight:700}
 
-/* ---- Toolbar: sticky glass bar with Pipeline/List + search ---- */
-.toolbar{position:sticky;top:72px;z-index:25;display:flex;gap:10px;flex-wrap:wrap;margin-bottom:16px;align-items:center;
-  background:var(--glass);border:1px solid var(--glass-border);border-radius:16px;padding:10px;box-shadow:var(--shadow);
-  -webkit-backdrop-filter:blur(20px) saturate(180%);backdrop-filter:blur(20px) saturate(180%)}
+/* ---- Toolbar: sticky glass bar with Pipeline/List + search ----
+   top = tabs top (12px) + tabs height (48px) + 12px gap, so the two
+   sticky bars stack cleanly with no overlap and no gap for cards to
+   peek through; z-index below the tabs, above the scrolling content. */
+.toolbar{position:sticky;top:calc(12px + var(--tabs-h) + 12px);z-index:30;display:flex;gap:10px;flex-wrap:wrap;margin-bottom:16px;align-items:center;
+  background:var(--glass-sticky);border:1px solid var(--glass-border);border-radius:16px;padding:10px;box-shadow:0 8px 30px rgba(29,29,31,.10),0 1px 0 rgba(29,29,31,.08);
+  -webkit-backdrop-filter:blur(24px) saturate(180%);backdrop-filter:blur(24px) saturate(180%)}
 .viewtoggle{display:inline-flex;background:rgba(29,29,31,.06);border-radius:999px;padding:3px;flex-shrink:0}
 .viewtoggle button{border:0;background:transparent;padding:8px 16px;border-radius:999px;font-weight:700;font-size:13px;color:var(--ink);min-height:34px}
 .viewtoggle button.active{background:var(--accent);color:#fff;box-shadow:0 2px 8px rgba(0,113,227,.3)}
@@ -118,7 +133,7 @@ label{font-size:12px;font-weight:600;color:var(--muted);display:block;margin:12p
 .card h2{margin:0 0 4px;font-size:20px;font-weight:700;letter-spacing:-.02em}.card .sub{color:var(--muted);font-size:13px;margin:0 0 14px}
 .sectionhead{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap;margin-bottom:12px}
 .sectionhead h2{margin:0;font-size:22px;font-weight:700;letter-spacing:-.02em}
-.anchor{scroll-margin-top:12px}
+.anchor{scroll-margin-top:var(--sticky-stack)}
 .callout{background:var(--accent-soft);border-color:var(--accent-line);border-radius:16px;padding:12px 14px;margin-bottom:14px;font-size:14px;color:var(--ink)}
 .callout .linkbtn{margin-left:8px}
 
@@ -243,4 +258,4 @@ th{font-size:12px;text-transform:uppercase;letter-spacing:.04em;color:var(--mute
 @media(max-width:900px){.stepper{grid-template-columns:repeat(2,1fr)}.reportgrid{grid-template-columns:1fr}.funnellabel{flex-basis:130px}}
 @media(max-width:640px){.stepper{grid-template-columns:1fr}.barlabel{flex-basis:80px}}
 @media(max-width:900px){.stagecards{grid-template-columns:repeat(3,1fr)}.hero h1{font-size:40px}}
-@media(max-width:640px){.stagecards{grid-template-columns:repeat(2,1fr)}.page{padding:24px 16px}.hero h1{font-size:34px}.grid2{grid-template-columns:1fr}.tabs{top:8px}.toolbar{top:64px}}
+@media(max-width:640px){.stagecards{grid-template-columns:repeat(2,1fr)}.page{padding:24px 16px}.hero h1{font-size:34px}.grid2{grid-template-columns:1fr}.tabs{top:8px}.toolbar{top:calc(8px + var(--tabs-h) + 8px)}.anchor{scroll-margin-top:calc(8px + var(--tabs-h) + 8px + 62px + 12px)}}
