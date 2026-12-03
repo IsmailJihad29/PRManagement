@@ -463,13 +463,15 @@ export default function Dashboard() {
         </div>
       )}
 
-      <div className="tabs">
-        <button className={tab === "today" ? "tab active" : "tab"} onClick={() => setTab("today")}>Today</button>
-        <button className={tab === "requisitions" ? "tab active" : "tab"} onClick={() => setTab("requisitions")}>Requisitions</button>
-        <button className={tab === "people" ? "tab active" : "tab"} onClick={() => setTab("people")}>People &amp; Connections</button>
-        <button className={tab === "candidates" ? "tab active" : "tab"} onClick={() => setTab("candidates")}>Candidates</button>
-        <button className={tab === "companies" ? "tab active" : "tab"} onClick={() => setTab("companies")}>Companies</button>
-        <button className={tab === "reports" ? "tab active" : "tab"} onClick={() => setTab("reports")}>Reports</button>
+      <div className="sticky-tabs">
+        <div className="tabs">
+          <button className={tab === "today" ? "tab active" : "tab"} onClick={() => setTab("today")}>Today</button>
+          <button className={tab === "requisitions" ? "tab active" : "tab"} onClick={() => setTab("requisitions")}>Requisitions</button>
+          <button className={tab === "people" ? "tab active" : "tab"} onClick={() => setTab("people")}>People &amp; Connections</button>
+          <button className={tab === "candidates" ? "tab active" : "tab"} onClick={() => setTab("candidates")}>Candidates</button>
+          <button className={tab === "companies" ? "tab active" : "tab"} onClick={() => setTab("companies")}>Companies</button>
+          <button className={tab === "reports" ? "tab active" : "tab"} onClick={() => setTab("reports")}>Reports</button>
+        </div>
       </div>
 
       {loading ? (
