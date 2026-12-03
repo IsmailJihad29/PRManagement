@@ -332,7 +332,7 @@ table.reqtable{width:100%;min-width:860px;border-collapse:collapse;font-size:14p
 .reqtable .meta{margin-top:3px}
 .reqtable .nocontact{color:var(--muted);font-weight:600;font-size:13px}
 .reqtable .nocontact .dot{width:7px;height:7px;border-radius:50%;display:inline-block;margin-right:6px;vertical-align:1px}
-.reqtable .nextsteplabel{font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);margin-bottom:3px}
+.reqtable .nextsteplabel{font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);margin-bottom:3px;white-space:nowrap}
 .reqtable .nextcell{font-weight:600;font-size:14px;line-height:1.45}
 .reqtable .rowactions{white-space:nowrap}
 .reqtable .rowactions .btn{margin:2px 6px 2px 0}

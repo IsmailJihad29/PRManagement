@@ -903,7 +903,7 @@ export default function Dashboard() {
                       </td>
                       <td><span className={stagePillClass(r.status)}><span className="dot" style={{ background: stageColor(r.status) }} />{r.status}</span></td>
                       <td>
-                        <div className="nextsteplabel">Step {f.current + 1} of 6 · {FLOW_STEPS[f.current].title}</div>
+                        <div className="nextsteplabel">Step {f.current + 1} of 6</div>
                         <div className="nextcell">{f.allDone ? "Done — referral sent" : f.next.label}</div>
                         <div className="meta">{daysAgo(r.stageUpdatedAt || r.updatedAt)} day(s) in {r.status}{r.deadline ? ` · due ${fmtDate(r.deadline)}` : ""}</div>
                       </td>
