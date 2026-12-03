@@ -11,6 +11,13 @@ candidates → send them as referrals to (mostly tech) companies.
 ## What it includes
 
 - **Dashboard:** one page, in this order — the 5-step flow (collect requisition → find who to contact → establish connection → follow up & book → shortlist & refer), stats, follow-ups-due strip, **People & Connections first**, then the Pipeline, then Candidates. This matches the PR Partner tracker v3 look.
+- **Step-by-step flow for every requisition:** each requisition shows a 6-step progress stepper (1 Collect → 2 Find who to contact → 3 Establish connection → 4 Follow up & book → 5 Shortlist candidates → 6 Send referral / Placed). Completed steps are checked, the current step is highlighted, and a "Next:" box says in plain words what to do next, with one button that does it (add the contact person, log a follow-up, shortlist a candidate, or send the referral). Pipeline cards show "Step X of 6", days in the current stage, and a "Move to next stage" button that says what the next stage means.
+- **Today — what to do:** a section at the top with overdue follow-ups, due today, waiting for a reply, and new requisitions, plus a to-do list with priority (High / Medium / Low), due date and assignee (e.g. office manager). Check a task off when it is done.
+- **Communication notes (timeline):** every call, WhatsApp, email or meeting is a note with date, who you spoke to, a summary, what they said / promised, the next step, reply status (Waiting for reply / Replied / No reply yet) and next follow-up date. The full conversation history shows in chronological order on the requisition and on the person. Notes can be added, edited and deleted, and a note can belong to a person even before there is a requisition.
+- **Reports:** weekly / monthly summary, requisitions by source and by stage, conversion funnel (New → Booked → Referred → Placed), placements by company, last-6-months bars, and a recent-activity log. Export as CSV (Download CSV button, or `/api/reports?format=csv`) and print from the browser.
+- **Candidate matching:** when you open a requisition, matching candidates (skills overlap, with a % match) are listed, with one click to shortlist them for that role.
+- **Company / Partner profiles:** one card per company with all its requisitions, contacts, placements and Active Partner vs Dormant status. Click to open the full profile.
+- **Team / professional polish:** assign a requisition to a team member, set a deadline and tags, search covers skills and tags, and import requisitions or people from a CSV file (Import CSV button, max 200 rows, only known columns are accepted). An activity log records stage moves, new notes, tasks and imports.
 - **Pipeline:** New → Contacting → Booked → Shortlisting → Referred → Closed,
   with source filter (Facebook / WhatsApp / Instagram / LinkedIn / Other)
   and search.
@@ -33,7 +40,8 @@ candidates → send them as referrals to (mostly tech) companies.
 
 Next.js 14 App Router (TypeScript) + Mongoose + MongoDB. API routes under
 `app/api/` (`/api/requisitions`, `/api/people`, `/api/touchpoints`,
-`/api/candidates`, `/api/stats`). No real connection string is in the code —
+`/api/candidates`, `/api/stats`, `/api/reports`, `/api/tasks`,
+`/api/activity`, `/api/companies`, `/api/import`). No real connection string is in the code —
 the app reads `MONGODB_URI` from the environment only.
 
 ## What I need from you (before you deploy)

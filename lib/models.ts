@@ -30,7 +30,13 @@ export const CONNECTION_STATUSES = [
   "Dormant",
 ] as const;
 
-export const TOUCHPOINT_TYPES = ["Email", "WhatsApp", "Phone Call"] as const;
+export const TOUCHPOINT_TYPES = ["Email", "WhatsApp", "Phone Call", "Meeting"] as const;
+
+export const REPLY_STATUSES = ["Waiting for reply", "Replied", "No reply yet"] as const;
+
+export const TASK_PRIORITIES = ["Low", "Medium", "High"] as const;
+
+export const TASK_RELATED_TYPES = ["requisition", "person", "candidate", "general"] as const;
 
 export const CANDIDATE_STATUSES = [
   "Shortlisted",
@@ -58,6 +64,12 @@ export interface IRequisition extends Document {
   receivedDate: Date;
   status: string;
   notes?: string;
+  // Step-by-step flow + team polish (all optional — old records still work).
+  tags: string[];
+  assignedTo?: string;
+  deadline?: Date;
+  createdBy?: string;
+  stageUpdatedAt: Date;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -76,6 +88,11 @@ const RequisitionSchema = new Schema<IRequisition>(
     receivedDate: { type: Date, default: () => new Date() },
     status: { type: String, enum: [...REQUISITION_STAGES], default: "New" },
     notes: { type: String, trim: true },
+    tags: { type: [String], default: [] },
+    assignedTo: { type: String, trim: true },
+    deadline: { type: Date },
+    createdBy: { type: String, trim: true },
+    stageUpdatedAt: { type: Date, default: () => new Date() },
   },
   { timestamps: true }
 );
@@ -122,15 +139,21 @@ const PersonSchema = new Schema<IPerson>(
 );
 
 // ---------------------------------------------------------------------------
-// Touchpoint / FollowUp — one email, WhatsApp message or phone call to a
-// contact, with the date of the next follow-up you owe them.
+// Touchpoint / Communication note — one email, WhatsApp message, phone call
+// or meeting with a contact. This is the communication timeline: who you
+// spoke to, what they said / promised, what the next step is, and when the
+// next follow-up is due. A note may belong to a requisition, to a person,
+// or to both (requisitionId is optional so a person-level note works).
 // ---------------------------------------------------------------------------
 export interface ITouchpoint extends Document {
-  requisitionId: mongoose.Types.ObjectId;
+  requisitionId?: mongoose.Types.ObjectId;
   personId?: mongoose.Types.ObjectId;
   type: string;
   date: Date;
   notes?: string;
+  outcome?: string;
+  nextStep?: string;
+  replyStatus: string;
   nextFollowUpDate?: Date;
   createdAt: Date;
   updatedAt: Date;
@@ -141,13 +164,19 @@ const TouchpointSchema = new Schema<ITouchpoint>(
     requisitionId: {
       type: Schema.Types.ObjectId,
       ref: "Requisition",
-      required: true,
       index: true,
     },
     personId: { type: Schema.Types.ObjectId, ref: "Person" },
     type: { type: String, enum: [...TOUCHPOINT_TYPES], required: true },
     date: { type: Date, default: () => new Date() },
     notes: { type: String, trim: true },
+    outcome: { type: String, trim: true },
+    nextStep: { type: String, trim: true },
+    replyStatus: {
+      type: String,
+      enum: [...REPLY_STATUSES],
+      default: "Waiting for reply",
+    },
     nextFollowUpDate: { type: Date },
   },
   { timestamps: true }
@@ -187,6 +216,66 @@ const CandidateSchema = new Schema<ICandidate>(
   { timestamps: true }
 );
 
+// ---------------------------------------------------------------------------
+// Task — one thing to do, in the "Today — what to do" list. A task can be
+// a manual to-do or linked to a requisition / person / candidate.
+// ---------------------------------------------------------------------------
+export interface ITask extends Document {
+  title: string;
+  description?: string;
+  priority: string;
+  dueDate?: Date;
+  done: boolean;
+  assignedTo?: string;
+  relatedType: string;
+  relatedId?: mongoose.Types.ObjectId;
+  relatedLabel?: string;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+const TaskSchema = new Schema<ITask>(
+  {
+    title: { type: String, required: true, trim: true },
+    description: { type: String, trim: true },
+    priority: { type: String, enum: [...TASK_PRIORITIES], default: "Medium" },
+    dueDate: { type: Date },
+    done: { type: Boolean, default: false },
+    assignedTo: { type: String, trim: true },
+    relatedType: { type: String, enum: [...TASK_RELATED_TYPES], default: "general" },
+    relatedId: { type: Schema.Types.ObjectId },
+    relatedLabel: { type: String, trim: true },
+  },
+  { timestamps: true }
+);
+
+// ---------------------------------------------------------------------------
+// ActivityLog — a simple audit trail: who did what, when. Written by the
+// API routes on stage moves, new notes, new tasks and new records.
+// ---------------------------------------------------------------------------
+export interface IActivity extends Document {
+  action: string;
+  entityType: string;
+  entityId?: string;
+  entityLabel?: string;
+  actor?: string;
+  details?: string;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+const ActivitySchema = new Schema<IActivity>(
+  {
+    action: { type: String, required: true, trim: true },
+    entityType: { type: String, trim: true },
+    entityId: { type: String, trim: true },
+    entityLabel: { type: String, trim: true },
+    actor: { type: String, trim: true },
+    details: { type: String, trim: true },
+  },
+  { timestamps: true }
+);
+
 // Re-use compiled models on hot reload (Next.js dev) instead of re-defining.
 export const Requisition: Model<IRequisition> =
   mongoose.models.Requisition ||
@@ -199,3 +288,24 @@ export const Touchpoint: Model<ITouchpoint> =
 export const Candidate: Model<ICandidate> =
   mongoose.models.Candidate ||
   mongoose.model<ICandidate>("Candidate", CandidateSchema);
+export const Task: Model<ITask> =
+  mongoose.models.Task || mongoose.model<ITask>("Task", TaskSchema);
+export const Activity: Model<IActivity> =
+  mongoose.models.Activity ||
+  mongoose.model<IActivity>("Activity", ActivitySchema);
+
+/** Best-effort activity log — never blocks the main write if it fails. */
+export async function logActivity(input: {
+  action: string;
+  entityType?: string;
+  entityId?: string;
+  entityLabel?: string;
+  actor?: string;
+  details?: string;
+}) {
+  try {
+    await Activity.create(input);
+  } catch {
+    // Activity logging must never break the user's real work.
+  }
+}

@@ -1,25 +1,49 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import type { CandidateDTO, PersonDTO, RequisitionDTO, StatsDTO, TouchpointDTO } from "@/lib/types";
+import type { ActivityDTO, CandidateDTO, CompanyDTO, PersonDTO, ReportDTO, RequisitionDTO, StatsDTO, TaskDTO, TouchpointDTO } from "@/lib/types";
 
 const STAGES = ["New", "Contacting", "Booked", "Shortlisting", "Referred", "Closed"];
 const SOURCES = ["Facebook", "WhatsApp", "Instagram", "LinkedIn", "Other"];
 const CONN_STATUSES = ["To Find", "To Contact", "Connecting", "Connected", "Active Partner", "Dormant"];
 const CAND_STATUSES = ["Shortlisted", "Sent as Referral", "Placed", "Rejected"];
+const TOUCH_TYPES = ["Email", "WhatsApp", "Phone Call", "Meeting"];
+const REPLY_STATUSES = ["Waiting for reply", "Replied", "No reply yet"];
 
 // 5-step flow, shown as pills at the top of the page (screenshot).
 const FLOW = [
-  { n: 1, title: "Collect requisition", target: "pipeline" },
+  { n: 1, title: "Collect requisition", target: "requisitions" },
   { n: 2, title: "Find who to contact", target: "people" },
   { n: 3, title: "Establish connection", target: "people" },
-  { n: 4, title: "Follow up & book", target: "followups" },
+  { n: 4, title: "Follow up & book", target: "requisitions" },
   { n: 5, title: "Shortlist & refer", target: "candidates" },
 ];
+
+// 6-step guided flow for ONE requisition — the answer to "what happens next?"
+const FLOW_STEPS = [
+  { n: 1, title: "Collect requisition", hint: "Company, role and source are saved." },
+  { n: 2, title: "Find who to contact", hint: "Add the contact person at this company." },
+  { n: 3, title: "Establish connection", hint: "Reach out and log the first follow-up." },
+  { n: 4, title: "Follow up & book", hint: "Keep following up until the company books it." },
+  { n: 5, title: "Shortlist candidates", hint: "Add candidates that match the required skills." },
+  { n: 6, title: "Send referral / Placed", hint: "Send a candidate as a referral, then mark it Placed." },
+];
+
+const NEXT_STAGE_MEANING: Record<string, string> = {
+  New: "Start reaching out to the contact person",
+  Contacting: "Company agreed — the requisition is booked",
+  Booked: "Start shortlisting candidates for this role",
+  Shortlisting: "Send candidates to the company as referrals",
+  Referred: "Close it — placed, or done with this one",
+};
 
 function fmtDate(d?: string) {
   if (!d) return "—";
   return new Date(d).toLocaleDateString();
+}
+function daysAgo(d?: string) {
+  if (!d) return 0;
+  return Math.max(0, Math.floor((Date.now() - new Date(d).getTime()) / 86400000));
 }
 function waLink(v?: string) {
   if (!v) return "";
@@ -32,6 +56,13 @@ function asList(v: string) {
 function statusClass(s: string) {
   return "pill " + s.toLowerCase().replace(/[^a-z]+/g, "-");
 }
+function normSkill(s: string) {
+  return s.trim().toLowerCase();
+}
+function skillOverlap(a: string[], b: string[]) {
+  const setB = new Set(b.map(normSkill));
+  return a.filter((s) => setB.has(normSkill(s)));
+}
 
 async function api<T>(url: string, init?: RequestInit): Promise<T> {
   const r = await fetch(url, { ...init, headers: { "Content-Type": "application/json", ...(init?.headers || {}) } });
@@ -39,6 +70,28 @@ async function api<T>(url: string, init?: RequestInit): Promise<T> {
   if (!r.ok) throw new Error(j.error || `Request failed (${r.status})`);
   return j as T;
 }
+async function safeApi<T>(url: string): Promise<T | null> {
+  try {
+    return await api<T>(url);
+  } catch {
+    return null;
+  }
+}
+
+type Tab = "today" | "requisitions" | "people" | "candidates" | "companies" | "reports";
+
+type TpForm = {
+  _id?: string;
+  type: string;
+  date: string;
+  notes: string;
+  outcome: string;
+  nextStep: string;
+  replyStatus: string;
+  nextFollowUpDate: string;
+  personId: string;
+  requisitionId: string;
+};
 
 export default function Dashboard() {
   const [configured, setConfigured] = useState<boolean | null>(null);
@@ -49,6 +102,11 @@ export default function Dashboard() {
   const [people, setPeople] = useState<PersonDTO[]>([]);
   const [candidates, setCandidates] = useState<CandidateDTO[]>([]);
   const [due, setDue] = useState<TouchpointDTO[]>([]);
+  const [allTouch, setAllTouch] = useState<TouchpointDTO[]>([]);
+  const [tasks, setTasks] = useState<TaskDTO[]>([]);
+  const [report, setReport] = useState<ReportDTO | null>(null);
+  const [companies, setCompanies] = useState<CompanyDTO[]>([]);
+  const [activity, setActivity] = useState<ActivityDTO[]>([]);
   const [reqSearch, setReqSearch] = useState("");
   const [peopleSearch, setPeopleSearch] = useState("");
   const [candSearch, setCandSearch] = useState("");
@@ -57,39 +115,59 @@ export default function Dashboard() {
   const [personCompany, setPersonCompany] = useState("");
   const [showToEstablish, setShowToEstablish] = useState(false);
   const [candStatus, setCandStatus] = useState("");
-  const [tab, setTab] = useState<"requisitions" | "people">("requisitions");
+  const [tab, setTab] = useState<Tab>("requisitions");
   const [viewMode, setViewMode] = useState<"pipeline" | "list">("pipeline");
+  const [companySearch, setCompanySearch] = useState("");
 
-  const [reqForm, setReqForm] = useState<Partial<RequisitionDTO> & { skillsText?: string } | null>(null);
+  const [reqForm, setReqForm] = useState<Partial<RequisitionDTO> & { skillsText?: string; tagsText?: string } | null>(null);
   const [personForm, setPersonForm] = useState<Partial<PersonDTO> | null>(null);
   const [candForm, setCandForm] = useState<Partial<CandidateDTO> & { skillsText?: string } | null>(null);
+  const [taskForm, setTaskForm] = useState<{ title: string; priority: string; dueDate: string; assignedTo: string; relatedId: string } | null>(null);
   const [detail, setDetail] = useState<RequisitionDTO | null>(null);
   const [detailPeople, setDetailPeople] = useState<PersonDTO[]>([]);
   const [detailTouch, setDetailTouch] = useState<TouchpointDTO[]>([]);
   const [detailCands, setDetailCands] = useState<CandidateDTO[]>([]);
-  const [tpForm, setTpForm] = useState<{ type: string; date: string; notes: string; nextFollowUpDate: string; personId: string } | null>(null);
+  const [tpForm, setTpForm] = useState<TpForm | null>(null);
+  const [personDetail, setPersonDetail] = useState<PersonDTO | null>(null);
+  const [personDetailTouch, setPersonDetailTouch] = useState<TouchpointDTO[]>([]);
+  const [personDetailReqs, setPersonDetailReqs] = useState<RequisitionDTO[]>([]);
+  const [companyDetail, setCompanyDetail] = useState<CompanyDTO | null>(null);
+  const [importOpen, setImportOpen] = useState(false);
+  const [importKind, setImportKind] = useState<"requisitions" | "people">("requisitions");
+  const [importPreview, setImportPreview] = useState<Record<string, string>[]>([]);
+  const [importResult, setImportResult] = useState("");
 
   const load = useCallback(async () => {
     setError("");
     try {
-      const [s, r, p, c, d] = await Promise.all([
-        api<{ configured?: boolean; stats?: StatsDTO; error?: string }>("/api/stats"),
-        api<{ configured?: boolean; items: RequisitionDTO[]; error?: string }>("/api/requisitions"),
-        api<{ configured?: boolean; items: PersonDTO[]; error?: string }>("/api/people"),
-        api<{ configured?: boolean; items: CandidateDTO[]; error?: string }>("/api/candidates"),
-        api<{ configured?: boolean; items: TouchpointDTO[]; error?: string }>("/api/touchpoints?due=true"),
-      ]);
-      if (s.configured === false || r.configured === false) {
+      const s = await api<{ configured?: boolean; stats?: StatsDTO; error?: string }>("/api/stats");
+      if (s.configured === false) {
         setConfigured(false);
-        setSetupMsg(s.error || r.error || "Database not configured.");
+        setSetupMsg(s.error || "Database not configured.");
         return;
       }
       setConfigured(true);
       if (s.stats) setStats(s.stats);
-      setReqs(r.items || []);
-      setPeople(p.items || []);
-      setCandidates(c.items || []);
-      setDue(d.items || []);
+      const [r, p, c, d, all, tk, rp, co, ac] = await Promise.all([
+        safeApi<{ items: RequisitionDTO[] }>("/api/requisitions"),
+        safeApi<{ items: PersonDTO[] }>("/api/people"),
+        safeApi<{ items: CandidateDTO[] }>("/api/candidates"),
+        safeApi<{ items: TouchpointDTO[] }>("/api/touchpoints?due=true"),
+        safeApi<{ items: TouchpointDTO[] }>("/api/touchpoints"),
+        safeApi<{ items: TaskDTO[] }>("/api/tasks"),
+        safeApi<{ report: ReportDTO }>("/api/reports"),
+        safeApi<{ items: CompanyDTO[] }>("/api/companies"),
+        safeApi<{ items: ActivityDTO[] }>("/api/activity"),
+      ]);
+      if (r) setReqs(r.items || []);
+      if (p) setPeople(p.items || []);
+      if (c) setCandidates(c.items || []);
+      if (d) setDue(d.items || []);
+      if (all) setAllTouch(all.items || []);
+      if (tk) setTasks(tk.items || []);
+      if (rp) setReport(rp.report);
+      if (co) setCompanies(co.items || []);
+      if (ac) setActivity(ac.items || []);
     } catch (e) {
       setError(String(e));
     }
@@ -107,9 +185,81 @@ export default function Dashboard() {
     } catch { /* detail still shows the requisition itself */ }
   }, []);
 
+  const openPersonDetail = useCallback(async (p: PersonDTO) => {
+    setPersonDetail(p);
+    try {
+      const j = await api<{ touchpoints: TouchpointDTO[]; requisitions: RequisitionDTO[]; companyRequisitions: RequisitionDTO[] }>(`/api/people/${p._id}`);
+      setPersonDetailTouch(j.touchpoints || []);
+      setPersonDetailReqs([...(j.requisitions || []), ...(j.companyRequisitions || [])].filter((r, i, a) => a.findIndex((x) => x._id === r._id) === i));
+    } catch { /* person card still shows */ }
+  }, []);
+
+  // ---- Step-by-step flow for one requisition ----
+  const reqFlow = useCallback((req: RequisitionDTO) => {
+    const linked = people.filter((p) => p.requisitionId === req._id);
+    const contacts = linked.length > 0 ? linked : people.filter((p) => p.company === req.company);
+    const connected = contacts.some((p) => ["Connected", "Active Partner"].includes(p.connectionStatus));
+    const touches = allTouch.filter((t) => t.requisitionId === req._id);
+    const cands = candidates.filter((c) => c.requisitionId === req._id);
+    const booked = ["Booked", "Shortlisting", "Referred", "Closed"].includes(req.status);
+    const referred = cands.some((c) => ["Sent as Referral", "Placed"].includes(c.status)) || ["Referred", "Closed"].includes(req.status);
+    const done = [true, contacts.length > 0, connected, booked, cands.length > 0, referred];
+    let current = done.findIndex((d) => !d);
+    if (current === -1) current = 5;
+    const next = [
+      { label: "Requisition collected — now find who to contact.", cta: "Add contact person", act: "person" },
+      { label: "Find who to contact at this company.", cta: "Add contact person", act: "person" },
+      { label: "Establish the connection — log your first follow-up.", cta: "Log follow-up", act: "touch" },
+      { label: "Follow up, then move it to Booked.", cta: "Log follow-up", act: "touch" },
+      { label: "Shortlist a candidate for this role.", cta: "Shortlist candidate", act: "candidate" },
+      { label: "Send a candidate as a referral.", cta: "Send referral", act: "refer" },
+    ][current];
+    return { done, current, next, contacts, touches, cands, allDone: done.every(Boolean) };
+  }, [people, allTouch, candidates]);
+
+  function doNextStep(req: RequisitionDTO) {
+    const f = reqFlow(req);
+    if (f.allDone) return;
+    if (f.next.act === "person") setPersonForm({ company: req.company, requisitionId: req._id, connectionStatus: "To Contact" });
+    else if (f.next.act === "touch") setTpForm({ type: "WhatsApp", date: new Date().toISOString().slice(0, 10), notes: "", outcome: "", nextStep: "", replyStatus: "Waiting for reply", nextFollowUpDate: "", personId: f.contacts[0]?._id || "", requisitionId: req._id });
+    else if (f.next.act === "candidate") setCandForm({ status: "Shortlisted", requisitionId: req._id });
+    else if (f.next.act === "refer") sendReferral(req);
+  }
+
+  async function sendReferral(req: RequisitionDTO) {
+    const cand = candidates.find((c) => c.requisitionId === req._id && c.status === "Shortlisted")
+      || candidates.find((c) => c.requisitionId === req._id);
+    if (!cand) { setCandForm({ status: "Shortlisted", requisitionId: req._id }); return; }
+    await api(`/api/candidates/${cand._id}`, { method: "PUT", body: JSON.stringify({ status: "Sent as Referral" }) });
+    await moveStage(req, "Referred");
+  }
+
+  async function moveStage(req: RequisitionDTO, status: string) {
+    await api(`/api/requisitions/${req._id}`, { method: "PUT", body: JSON.stringify({ status }) });
+    load(); if (detail?._id === req._id) openDetail({ ...req, status });
+  }
+  function nextStageOf(status: string) {
+    const i = STAGES.indexOf(status);
+    return i >= 0 && i < STAGES.length - 1 ? STAGES[i + 1] : null;
+  }
+
+  // ---- Today: auto-generated to-dos from live data ----
+  const today = useMemo(() => {
+    const now = new Date();
+    const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+    const endOfToday = new Date(now.getTime() + 24 * 60 * 60 * 1000);
+    const overdue = allTouch.filter((t) => t.nextFollowUpDate && new Date(t.nextFollowUpDate) < startOfToday);
+    const dueToday = allTouch.filter((t) => t.nextFollowUpDate && new Date(t.nextFollowUpDate) >= startOfToday && new Date(t.nextFollowUpDate) < endOfToday);
+    const waiting = allTouch.filter((t) => t.replyStatus === "Waiting for reply" && new Date(t.date) <= now).slice(0, 10);
+    const newReqs = reqs.filter((r) => r.status === "New");
+    const deadlineSoon = reqs.filter((r) => r.deadline && r.status !== "Closed" && new Date(r.deadline) < new Date(now.getTime() + 3 * 24 * 60 * 60 * 1000));
+    const openTasks = tasks.filter((t) => !t.done);
+    return { overdue, dueToday, waiting, newReqs, deadlineSoon, openTasks };
+  }, [allTouch, reqs, tasks]);
+
   const filteredReqs = useMemo(() => reqs.filter((r) => {
     if (source && r.source !== source) return false;
-    if (reqSearch && !`${r.company} ${r.role} ${r.location || ""}`.toLowerCase().includes(reqSearch.toLowerCase())) return false;
+    if (reqSearch && !`${r.company} ${r.role} ${r.location || ""} ${(r.skills || []).join(" ")} ${(r.tags || []).join(" ")}`.toLowerCase().includes(reqSearch.toLowerCase())) return false;
     return true;
   }), [reqs, source, reqSearch]);
 
@@ -123,12 +273,17 @@ export default function Dashboard() {
 
   const filteredCands = useMemo(() => candidates.filter((c) => {
     if (candStatus && c.status !== candStatus) return false;
-    if (candSearch && !`${c.name} ${c.role || ""} ${c.email || ""}`.toLowerCase().includes(candSearch.toLowerCase())) return false;
+    if (candSearch && !`${c.name} ${c.role || ""} ${c.email || ""} ${(c.skills || []).join(" ")}`.toLowerCase().includes(candSearch.toLowerCase())) return false;
     return true;
   }), [candidates, candStatus, candSearch]);
 
-  const companies = useMemo(() => [...new Set(people.map((p) => p.company))].sort(), [people]);
+  const filteredCompanies = useMemo(() => companies.filter((c) =>
+    !companySearch || c.company.toLowerCase().includes(companySearch.toLowerCase())
+  ), [companies, companySearch]);
+
+  const companiesList = useMemo(() => [...new Set(people.map((p) => p.company))].sort(), [people]);
   const reqById = useMemo(() => Object.fromEntries(reqs.map((r) => [r._id, r])), [reqs]);
+  const personById = useMemo(() => Object.fromEntries(people.map((p) => [p._id, p])), [people]);
   const toEstablish = useMemo(() => people.filter((p) => ["To Find", "To Contact", "Connecting"].includes(p.connectionStatus)), [people]);
   const statusCounts = useMemo(() => {
     const m: Record<string, number> = {};
@@ -136,11 +291,22 @@ export default function Dashboard() {
     return m;
   }, [people]);
 
+  // Skill matching: candidates whose skills overlap a requisition's skills.
+  const matchingFor = useCallback((req: RequisitionDTO) => {
+    const need = (req.skills || []).map(normSkill);
+    if (need.length === 0) return [];
+    return candidates
+      .map((c) => ({ c, match: skillOverlap(c.skills || [], need), pct: need.length ? Math.round((skillOverlap(c.skills || [], need).length / need.length) * 100) : 0 }))
+      .filter((x) => x.match.length > 0)
+      .sort((a, b) => b.match.length - a.match.length || b.pct - a.pct);
+  }, [candidates]);
+
   async function saveReq(e: React.FormEvent) {
     e.preventDefault();
     if (!reqForm) return;
-    const payload = { ...reqForm, skills: asList(reqForm.skillsText || (reqForm.skills || []).join(", ")) };
+    const payload = { ...reqForm, skills: asList(reqForm.skillsText || (reqForm.skills || []).join(", ")), tags: asList(reqForm.tagsText || (reqForm.tags || []).join(", ")) };
     delete (payload as Record<string, unknown>).skillsText;
+    delete (payload as Record<string, unknown>).tagsText;
     if (reqForm._id) await api(`/api/requisitions/${reqForm._id}`, { method: "PUT", body: JSON.stringify(payload) });
     else await api("/api/requisitions", { method: "POST", body: JSON.stringify(payload) });
     setReqForm(null); load();
@@ -163,15 +329,24 @@ export default function Dashboard() {
   }
   async function saveTouchpoint(e: React.FormEvent) {
     e.preventDefault();
-    if (!detail || !tpForm) return;
-    await api("/api/touchpoints", { method: "POST", body: JSON.stringify({ ...tpForm, requisitionId: detail._id, personId: tpForm.personId || undefined, nextFollowUpDate: tpForm.nextFollowUpDate || undefined }) });
-    setTpForm(null); load(); openDetail(detail);
+    if (!tpForm) return;
+    const payload = { ...tpForm, personId: tpForm.personId || undefined, requisitionId: tpForm.requisitionId || undefined, nextFollowUpDate: tpForm.nextFollowUpDate || undefined };
+    if (tpForm._id) await api(`/api/touchpoints/${tpForm._id}`, { method: "PUT", body: JSON.stringify(payload) });
+    else await api("/api/touchpoints", { method: "POST", body: JSON.stringify(payload) });
+    setTpForm(null); load(); if (detail) openDetail(detail); if (personDetail) openPersonDetail(personDetail);
   }
-  async function moveStage(req: RequisitionDTO, status: string) {
-    await api(`/api/requisitions/${req._id}`, { method: "PUT", body: JSON.stringify({ status }) });
-    load(); if (detail?._id === req._id) openDetail({ ...req, status });
+  async function saveTask(e: React.FormEvent) {
+    e.preventDefault();
+    if (!taskForm || !taskForm.title.trim()) return;
+    const rel = reqs.find((r) => r._id === taskForm.relatedId);
+    await api("/api/tasks", { method: "POST", body: JSON.stringify({ title: taskForm.title.trim(), priority: taskForm.priority, dueDate: taskForm.dueDate || undefined, assignedTo: taskForm.assignedTo || undefined, relatedType: rel ? "requisition" : "general", relatedId: rel ? rel._id : undefined, relatedLabel: rel ? `${rel.company} · ${rel.role}` : undefined }) });
+    setTaskForm(null); load();
   }
-  async function remove(kind: "requisitions" | "people" | "candidates", id: string) {
+  async function toggleTask(t: TaskDTO) {
+    await api(`/api/tasks/${t._id}`, { method: "PUT", body: JSON.stringify({ done: !t.done }) });
+    load();
+  }
+  async function remove(kind: "requisitions" | "people" | "candidates" | "tasks" | "touchpoints", id: string) {
     if (!confirm("Delete this record? This cannot be undone.")) return;
     await api(`/api/${kind}/${id}`, { method: "DELETE" });
     load(); if (kind === "requisitions") setDetail(null);
@@ -181,9 +356,54 @@ export default function Dashboard() {
   }
   function goTo(target: string) {
     if (target === "people") setTab("people");
+    else if (target === "candidates") setTab("candidates");
     else setTab("requisitions");
     setTimeout(() => scrollTo(target), 50);
   }
+
+  function parseCSV(text: string): Record<string, string>[] {
+    const splitLine = (line: string) => {
+      const out: string[] = []; let cur = ""; let q = false;
+      for (const ch of line) {
+        if (ch === '"') q = !q;
+        else if (ch === "," && !q) { out.push(cur); cur = ""; }
+        else cur += ch;
+      }
+      out.push(cur);
+      return out.map((s) => s.trim().replace(/^"|"$/g, ""));
+    };
+    const lines = text.split(/\r?\n/).filter((l) => l.trim());
+    if (!lines.length) return [];
+    const headers = splitLine(lines[0]).map((h) => h.toLowerCase().replace(/[^a-z]/g, ""));
+    const fieldMap: Record<string, string> = {
+      company: "company", role: "role", title: "role", source: "source", sourcelink: "sourceLink",
+      headcount: "headcount", skills: "skills", budget: "budget", salary: "budget", location: "location",
+      priority: "priority", receiveddate: "receivedDate", date: "receivedDate", status: "status",
+      notes: "notes", assignedto: "assignedTo", assignee: "assignedTo", deadline: "deadline", tags: "tags",
+      name: "name", email: "email", phone: "phone", whatsapp: "whatsapp", linkedin: "linkedin",
+      connectionstatus: "connectionStatus",
+    };
+    return lines.slice(1).map((l) => {
+      const vals = splitLine(l);
+      const row: Record<string, string> = {};
+      headers.forEach((h, i) => { const f = fieldMap[h]; if (f) row[f] = vals[i] || ""; });
+      return row;
+    });
+  }
+  async function handleImportFile(f: File) {
+    const text = await f.text();
+    setImportPreview(parseCSV(text).filter((r) => Object.values(r).some(Boolean)));
+    setImportResult("");
+  }
+  async function runImport() {
+    const j = await api<{ imported: number; errors: string[] }>("/api/import", { method: "POST", body: JSON.stringify({ kind: importKind, rows: importPreview }) });
+    setImportResult(`Imported ${j.imported} ${importKind}. ${j.errors.length ? "Errors: " + j.errors.slice(0, 5).join(" | ") : ""}`);
+    setImportPreview([]);
+    load();
+  }
+
+  const reportMax = report ? Math.max(1, ...Object.values(report.bySource), ...Object.values(report.byStage)) : 1;
+  const monthMax = report ? Math.max(1, ...report.monthly.map((m) => m.requisitions)) : 1;
 
   return (
     <div className="page">
@@ -194,7 +414,10 @@ export default function Dashboard() {
           <h1>Partners, people<br />&amp; requisitions.</h1>
           <p className="hero-sub">Collect a requisition, find out who to contact at that company, establish the connection — then follow up, book it, shortlist candidates and send the referral.</p>
         </div>
-        <button className="btn" onClick={() => setReqForm({ source: "Facebook", status: "New", priority: "Medium", headcount: 1, receivedDate: new Date().toISOString().slice(0, 10) })}>+ New requisition</button>
+        <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+          <button className="btn secondary" onClick={() => { setImportOpen(true); setImportPreview([]); setImportResult(""); }}>Import CSV</button>
+          <button className="btn" onClick={() => setReqForm({ source: "Facebook", status: "New", priority: "Medium", headcount: 1, receivedDate: new Date().toISOString().slice(0, 10) })}>+ New requisition</button>
+        </div>
       </header>
 
       <div className="steps">
@@ -210,8 +433,12 @@ export default function Dashboard() {
       </div>
 
       <div className="tabs">
+        <button className={tab === "today" ? "tab active" : "tab"} onClick={() => setTab("today")}>Today</button>
         <button className={tab === "requisitions" ? "tab active" : "tab"} onClick={() => setTab("requisitions")}>Requisitions</button>
         <button className={tab === "people" ? "tab active" : "tab"} onClick={() => setTab("people")}>People &amp; Connections</button>
+        <button className={tab === "candidates" ? "tab active" : "tab"} onClick={() => setTab("candidates")}>Candidates</button>
+        <button className={tab === "companies" ? "tab active" : "tab"} onClick={() => setTab("companies")}>Companies</button>
+        <button className={tab === "reports" ? "tab active" : "tab"} onClick={() => setTab("reports")}>Reports</button>
       </div>
 
       {tab === "requisitions" && (
@@ -225,61 +452,272 @@ export default function Dashboard() {
         </div>
       )}
 
-        {configured === false && (
-          <div className="setup">
-            <h3>Database not connected yet</h3>
-            <p>{setupMsg}</p>
-            <p>1) Create a free MongoDB Atlas cluster and copy its connection string.<br />2) Set <code>MONGODB_URI</code> in <code>.env.local</code> locally, or in Vercel / Netlify environment variables when deployed.<br />3) Restart / redeploy. See README.md for the full steps.</p>
-          </div>
-        )}
-        {error && <div className="setup"><p>{error}</p></div>}
+      {configured === false && (
+        <div className="setup">
+          <h3>Database not connected yet</h3>
+          <p>{setupMsg}</p>
+          <p>1) Create a free MongoDB Atlas cluster and copy its connection string.<br />2) Set <code>MONGODB_URI</code> in <code>.env.local</code> locally, or in Vercel / Netlify environment variables when deployed.<br />3) Restart / redeploy. See README.md for the full steps.</p>
+        </div>
+      )}
+      {error && <div className="setup"><p>{error}</p></div>}
 
-        {due.length > 0 && (
-          <div className="due">
-            <h3>Follow-ups due</h3>
-            <ul>
-              {due.slice(0, 8).map((t) => (
-                <li key={t._id}>{t.type} — {reqById[t.requisitionId] ? `${reqById[t.requisitionId].company} · ${reqById[t.requisitionId].role}` : "Requisition"} — next follow-up {fmtDate(t.nextFollowUpDate)} {t.notes ? `· ${t.notes}` : ""}</li>
-              ))}
-            </ul>
-          </div>
-        )}
-
-        {/* ---- PEOPLE & CONNECTIONS (tab) ---- */}
-        {tab === "people" && (
-        <section id="people" className="card anchor">
+      {/* ---- TODAY — what to do (always visible on the main tab) ---- */}
+      {(tab === "today" || tab === "requisitions") && (
+        <section className="card anchor" id="today">
           <div className="sectionhead">
             <div>
-              <h2>People &amp; Connections</h2>
-              <p className="sub">Every contact person across all companies — find them, connect with them, keep the relationship warm.</p>
+              <h2>Today — what to do</h2>
+              <p className="sub">Follow-ups due, overdue, waiting for a reply, and new requisitions — in priority order.</p>
             </div>
-            <button className="btn" onClick={() => setPersonForm({ connectionStatus: "To Find" })}>+ Add person</button>
+            <button className="btn" onClick={() => setTaskForm({ title: "", priority: "Medium", dueDate: new Date().toISOString().slice(0, 10), assignedTo: "", relatedId: "" })}>+ Add to-do</button>
+          </div>
+          <div className="todaygrid">
+            <div className="todaycol overdue">
+              <h4>Overdue · {today.overdue.length}</h4>
+              {today.overdue.slice(0, 5).map((t) => (
+                <div key={t._id} className="todayitem" onClick={() => { const r = reqById[t.requisitionId || ""]; if (r) openDetail(r); }}>
+                  <b>{t.type}</b> — {t.personId && personById[t.personId] ? personById[t.personId].name : (t.requisitionId && reqById[t.requisitionId] ? reqById[t.requisitionId].company : "Follow-up")} · due {fmtDate(t.nextFollowUpDate)}
+                  {t.nextStep && <div className="meta">Next: {t.nextStep}</div>}
+                </div>
+              ))}
+              {today.overdue.length === 0 && <p className="meta">Nothing overdue. Good.</p>}
+            </div>
+            <div className="todaycol">
+              <h4>Due today · {today.dueToday.length}</h4>
+              {today.dueToday.slice(0, 5).map((t) => (
+                <div key={t._id} className="todayitem" onClick={() => { const r = reqById[t.requisitionId || ""]; if (r) openDetail(r); }}>
+                  <b>{t.type}</b> — {t.personId && personById[t.personId] ? personById[t.personId].name : (t.requisitionId && reqById[t.requisitionId] ? reqById[t.requisitionId].company : "Follow-up")}
+                  {t.nextStep && <div className="meta">Next: {t.nextStep}</div>}
+                </div>
+              ))}
+              {today.dueToday.length === 0 && <p className="meta">No follow-ups due today.</p>}
+            </div>
+            <div className="todaycol">
+              <h4>Waiting for reply · {today.waiting.length}</h4>
+              {today.waiting.slice(0, 5).map((t) => (
+                <div key={t._id} className="todayitem">
+                  <b>{t.type}</b> — {t.personId && personById[t.personId] ? personById[t.personId].name : (t.requisitionId && reqById[t.requisitionId] ? reqById[t.requisitionId].company : "—")} · {fmtDate(t.date)}
+                  {t.outcome && <div className="meta">They said: {t.outcome}</div>}
+                </div>
+              ))}
+              {today.waiting.length === 0 && <p className="meta">Nobody waiting for a reply.</p>}
+            </div>
+            <div className="todaycol">
+              <h4>New requisitions · {today.newReqs.length}</h4>
+              {today.newReqs.slice(0, 5).map((r) => {
+                const f = reqFlow(r);
+                return (
+                  <div key={r._id} className="todayitem" onClick={() => openDetail(r)}>
+                    <b>{r.company} — {r.role}</b>
+                    <div className="meta">Next: {f.next.label}</div>
+                  </div>
+                );
+              })}
+              {today.newReqs.length === 0 && <p className="meta">No new requisitions.</p>}
+            </div>
           </div>
 
-          {toEstablish.length > 0 && (
-            <div className="callout">
-              <b>Still to establish: {toEstablish.length} {toEstablish.length === 1 ? "person" : "people"}</b>
-              <span> — {toEstablish.slice(0, 4).map((p) => p.name).join(", ")}{toEstablish.length > 4 ? ` and ${toEstablish.length - 4} more` : ""}. Find them, then reach out.</span>
-              <button className="linkbtn" onClick={() => { setShowToEstablish(true); setPersonStatus(""); }}>Show only these →</button>
-            </div>
+          {/* To-do list */}
+          <h3 style={{ marginTop: 18 }}>To-do list</h3>
+          {taskForm && (
+            <form onSubmit={saveTask} className="taskform">
+              <input required placeholder="What needs doing? e.g. Call HR at Acme" value={taskForm.title} onChange={(e) => setTaskForm({ ...taskForm, title: e.target.value })} />
+              <select value={taskForm.priority} onChange={(e) => setTaskForm({ ...taskForm, priority: e.target.value })}><option>High</option><option>Medium</option><option>Low</option></select>
+              <input type="date" value={taskForm.dueDate} onChange={(e) => setTaskForm({ ...taskForm, dueDate: e.target.value })} />
+              <input placeholder="Assign to (e.g. office manager)" value={taskForm.assignedTo} onChange={(e) => setTaskForm({ ...taskForm, assignedTo: e.target.value })} />
+              <select value={taskForm.relatedId} onChange={(e) => setTaskForm({ ...taskForm, relatedId: e.target.value })}>
+                <option value="">No requisition</option>
+                {reqs.map((r) => <option key={r._id} value={r._id}>{r.company} · {r.role}</option>)}
+              </select>
+              <button className="btn small" type="submit">Add</button>
+              <button type="button" className="btn secondary small" onClick={() => setTaskForm(null)}>Cancel</button>
+            </form>
           )}
+          {today.openTasks.length === 0 && !taskForm && <p className="meta">No open to-dos. Add one above.</p>}
+          {today.openTasks.map((t) => (
+            <div key={t._id} className="taskrow">
+              <input type="checkbox" checked={t.done} onChange={() => toggleTask(t)} />
+              <span className={t.done ? "taskdone" : ""}><b>{t.title}</b></span>
+              <span className={`pill ${t.priority === "High" ? "high" : t.priority === "Low" ? "low" : "medium"}`}>{t.priority}</span>
+              <span className="meta">{t.dueDate ? `Due ${fmtDate(t.dueDate)}` : "No due date"}</span>
+              {t.assignedTo && <span className="meta">→ {t.assignedTo}</span>}
+              {t.relatedLabel && <span className="meta">{t.relatedLabel}</span>}
+              <button className="linkbtn" onClick={() => remove("tasks", t._id)}>Delete</button>
+            </div>
+          ))}
+          {tasks.filter((t) => t.done).slice(0, 5).map((t) => (
+            <div key={t._id} className="taskrow done">
+              <input type="checkbox" checked onChange={() => toggleTask(t)} />
+              <span className="taskdone">{t.title}</span>
+              <span className="meta">Done</span>
+            </div>
+          ))}
+          {due.length > 0 && (
+            <p className="meta" style={{ marginTop: 10 }}>{due.length} follow-up(s) due overall — see the columns above.</p>
+          )}
+        </section>
+      )}
 
-          <div className="chips">
-            <button className={personStatus === "" && !showToEstablish ? "chip active" : "chip"} onClick={() => { setPersonStatus(""); setShowToEstablish(false); }}>All · {people.length}</button>
-            {CONN_STATUSES.map((s) => (
-              <button key={s} className={personStatus === s ? "chip active" : "chip"} onClick={() => { setPersonStatus(s); setShowToEstablish(false); }}>{s} · {statusCounts[s] || 0}</button>
-            ))}
-            <button className={showToEstablish ? "chip active warn" : "chip warn"} onClick={() => { setShowToEstablish(!showToEstablish); setPersonStatus(""); }}>Still to establish</button>
+      {/* ---- REPORTS ---- */}
+      {tab === "reports" && (
+        <section className="card anchor" id="reports">
+          <div className="sectionhead">
+            <div>
+              <h2>Reports</h2>
+              <p className="sub">Weekly / monthly summary, sources, conversion and placements — from live MongoDB data.</p>
+            </div>
+            <div style={{ display: "flex", gap: 8 }}>
+              <a className="btn secondary" href="/api/reports?format=csv">Download CSV</a>
+              <button className="btn" onClick={() => window.print()}>Print report</button>
+            </div>
           </div>
+          {!report && <p className="empty">No report data yet — add requisitions and candidates first.</p>}
+          {report && (
+            <>
+              <div className="reportcards">
+                <div className="stagecard"><div className="n">{report.totalRequisitions}</div><div className="l">Requisitions</div></div>
+                <div className="stagecard"><div className="n">{report.placed}</div><div className="l">Placed</div></div>
+                <div className="stagecard"><div className="n">{report.activePartners}</div><div className="l">Active partners</div></div>
+                <div className="stagecard"><div className="n">{report.followUpsOverdue}</div><div className="l">Follow-ups overdue</div></div>
+                <div className="stagecard"><div className="n">{report.waitingForReply}</div><div className="l">Waiting for reply</div></div>
+              </div>
 
+              <h3>Conversion — New → Booked → Referred → Placed</h3>
+              <div className="funnel">
+                {[
+                  { label: "New requisitions", n: report.conversion.newCount, pct: 100 },
+                  { label: "Booked", n: report.conversion.booked, pct: report.conversion.newToBookedPct },
+                  { label: "Referred", n: report.conversion.referred, pct: report.conversion.bookedToReferredPct },
+                  { label: "Placed", n: report.conversion.placed, pct: report.conversion.referredToPlacedPct },
+                ].map((s) => (
+                  <div key={s.label} className="funnelrow">
+                    <span className="funnellabel">{s.label} · {s.n}</span>
+                    <div className="bar"><div className="barfill" style={{ width: `${Math.max(s.pct, 2)}%` }} /></div>
+                    <span className="meta">{s.pct}%</span>
+                  </div>
+                ))}
+              </div>
+
+              <div className="reportgrid">
+                <div>
+                  <h3>Requisitions by source</h3>
+                  {Object.entries(report.bySource).map(([k, v]) => (
+                    <div key={k} className="barrow">
+                      <span className="barlabel">{k}</span>
+                      <div className="bar"><div className="barfill" style={{ width: `${(v / reportMax) * 100}%` }} /></div>
+                      <b>{v}</b>
+                    </div>
+                  ))}
+                  <h3 style={{ marginTop: 20 }}>Requisitions by stage</h3>
+                  {Object.entries(report.byStage).map(([k, v]) => (
+                    <div key={k} className="barrow">
+                      <span className="barlabel">{k}</span>
+                      <div className="bar"><div className="barfill" style={{ width: `${(v / reportMax) * 100}%` }} /></div>
+                      <b>{v}</b>
+                    </div>
+                  ))}
+                </div>
+                <div>
+                  <h3>Last 6 months</h3>
+                  {report.monthly.map((m) => (
+                    <div key={m.month} className="barrow">
+                      <span className="barlabel">{m.month}</span>
+                      <div className="bar"><div className="barfill" style={{ width: `${(m.requisitions / monthMax) * 100}%` }} /></div>
+                      <b>{m.requisitions} req · {m.placed} placed</b>
+                    </div>
+                  ))}
+                  <h3 style={{ marginTop: 20 }}>Placements by company</h3>
+                  {report.placementsByCompany.length === 0 && <p className="meta">No placements yet.</p>}
+                  <table>
+                    <thead><tr><th>Company</th><th>Requisitions</th><th>Referred</th><th>Placed</th></tr></thead>
+                    <tbody>
+                      {report.placementsByCompany.map((c) => (
+                        <tr key={c.company}><td><b>{c.company}</b></td><td>{c.requisitions}</td><td>{c.referred}</td><td>{c.placed}</td></tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+
+              <h3 style={{ marginTop: 20 }}>Recent activity</h3>
+              {activity.length === 0 && <p className="meta">No activity logged yet.</p>}
+              <ul className="activity">
+                {activity.slice(0, 15).map((a) => (
+                  <li key={a._id}><b>{a.action}</b>{a.entityLabel ? ` — ${a.entityLabel}` : ""}{a.details ? ` · ${a.details}` : ""} <span className="meta">· {fmtDate(a.createdAt)}</span></li>
+                ))}
+              </ul>
+            </>
+          )}
+        </section>
+      )}
+
+      {/* ---- COMPANIES / PARTNER PROFILES ---- */}
+      {tab === "companies" && (
+        <section className="card anchor" id="companies">
+          <div className="sectionhead">
+            <div>
+              <h2>Companies</h2>
+              <p className="sub">One profile per company — every requisition, contact and placement, plus Active Partner vs Dormant.</p>
+            </div>
+          </div>
           <div className="toolbar">
-            <input placeholder="Search name, company, role or email…" value={peopleSearch} onChange={(e) => setPeopleSearch(e.target.value)} />
-            <select value={personCompany} onChange={(e) => setPersonCompany(e.target.value)}><option value="">All companies</option>{companies.map((c) => <option key={c}>{c}</option>)}</select>
+            <input placeholder="Search company…" value={companySearch} onChange={(e) => setCompanySearch(e.target.value)} />
           </div>
+          <div className="companygrid">
+            {filteredCompanies.map((c) => (
+              <div key={c.company} className="companycard" onClick={() => setCompanyDetail(c)}>
+                <div className="personhead">
+                  <b>{c.company}</b>
+                  <span className={statusClass(c.partnerStatus === "Active Partner" ? "Active Partner" : "Dormant")}>{c.partnerStatus}</span>
+                </div>
+                <div className="meta">{c.requisitions} requisition(s) · {c.people} contact(s) · {c.placed} placed</div>
+                <div className="meta">Contacts: {c.contacts.slice(0, 3).map((p) => p.name).join(", ")}{c.contacts.length > 3 ? ` +${c.contacts.length - 3} more` : ""}</div>
+                <button className="linkbtn">Open profile →</button>
+              </div>
+            ))}
+          </div>
+          {filteredCompanies.length === 0 && <p className="empty">No companies yet — add a requisition or a person first.</p>}
+        </section>
+      )}
 
-          <div className="peoplegrid">
-            {filteredPeople.map((p) => (
-              <div className="personcard" key={p._id}>
+      {/* ---- PEOPLE & CONNECTIONS (tab) ---- */}
+      {tab === "people" && (
+      <section id="people" className="card anchor">
+        <div className="sectionhead">
+          <div>
+            <h2>People &amp; Connections</h2>
+            <p className="sub">Every contact person across all companies — find them, connect with them, keep the relationship warm. Click a card to see their full conversation history.</p>
+          </div>
+          <button className="btn" onClick={() => setPersonForm({ connectionStatus: "To Find" })}>+ Add person</button>
+        </div>
+
+        {toEstablish.length > 0 && (
+          <div className="callout">
+            <b>Still to establish: {toEstablish.length} {toEstablish.length === 1 ? "person" : "people"}</b>
+            <span> — {toEstablish.slice(0, 4).map((p) => p.name).join(", ")}{toEstablish.length > 4 ? ` and ${toEstablish.length - 4} more` : ""}. Find them, then reach out.</span>
+            <button className="linkbtn" onClick={() => { setShowToEstablish(true); setPersonStatus(""); }}>Show only these →</button>
+          </div>
+        )}
+
+        <div className="chips">
+          <button className={personStatus === "" && !showToEstablish ? "chip active" : "chip"} onClick={() => { setPersonStatus(""); setShowToEstablish(false); }}>All · {people.length}</button>
+          {CONN_STATUSES.map((s) => (
+            <button key={s} className={personStatus === s ? "chip active" : "chip"} onClick={() => { setPersonStatus(s); setShowToEstablish(false); }}>{s} · {statusCounts[s] || 0}</button>
+          ))}
+          <button className={showToEstablish ? "chip active warn" : "chip warn"} onClick={() => { setShowToEstablish(!showToEstablish); setPersonStatus(""); }}>Still to establish</button>
+        </div>
+
+        <div className="toolbar">
+          <input placeholder="Search name, company, role or email…" value={peopleSearch} onChange={(e) => setPeopleSearch(e.target.value)} />
+          <select value={personCompany} onChange={(e) => setPersonCompany(e.target.value)}><option value="">All companies</option>{companiesList.map((c) => <option key={c}>{c}</option>)}</select>
+        </div>
+
+        <div className="peoplegrid">
+          {filteredPeople.map((p) => {
+            const notes = allTouch.filter((t) => t.personId === p._id);
+            const last = notes[0];
+            return (
+              <div className="personcard" key={p._id} onClick={() => openPersonDetail(p)} style={{ cursor: "pointer" }}>
                 <div className="personhead">
                   <div>
                     <b>{p.name}</b>
@@ -287,7 +725,7 @@ export default function Dashboard() {
                   </div>
                   <span className={statusClass(p.connectionStatus)}>{p.connectionStatus}</span>
                 </div>
-                <div className="contactbtns">
+                <div className="contactbtns" onClick={(e) => e.stopPropagation()}>
                   {p.email && <a className="cbtn" href={`mailto:${p.email}`}>Email</a>}
                   {p.phone && <a className="cbtn" href={`tel:${p.phone}`}>Call</a>}
                   {p.whatsapp && <a className="cbtn" href={waLink(p.whatsapp)} target="_blank" rel="noreferrer">WhatsApp</a>}
@@ -296,101 +734,124 @@ export default function Dashboard() {
                 </div>
                 {p.notes && <p className="pnotes">{p.notes}</p>}
                 <div className="meta">
+                  {notes.length > 0 ? `${notes.length} conversation note(s) · last: ${last.type} ${fmtDate(last.date)}` : "No conversation notes yet — click to add one."}
+                </div>
+                <div className="meta">
                   {p.requisitionId && reqById[p.requisitionId] ? `Linked: ${reqById[p.requisitionId].company} · ${reqById[p.requisitionId].role}` : "Not linked to a requisition yet"}
                 </div>
-                <div className="personactions">
+                <div className="personactions" onClick={(e) => e.stopPropagation()}>
                   <button className="linkbtn" onClick={() => setPersonForm(p)}>Edit</button>
                   <button className="linkbtn" onClick={() => remove("people", p._id)}>Delete</button>
                 </div>
               </div>
-            ))}
-          </div>
-          {filteredPeople.length === 0 && <p className="empty">No people match. Add a contact person for a company — even before there is a requisition.</p>}
-        </section>)}
+            );
+          })}
+        </div>
+        {filteredPeople.length === 0 && <p className="empty">No people match. Add a contact person for a company — even before there is a requisition.</p>}
+      </section>)}
 
-        {/* ---- PIPELINE (screenshot: toolbar + board/list + empty state) ---- */}
-        {tab === "requisitions" && (
-        <div id="pipeline" className="anchor">
-          <div className="toolbar">
-            <div className="viewtoggle">
-              <button className={viewMode === "pipeline" ? "active" : ""} onClick={() => setViewMode("pipeline")}>Pipeline</button>
-              <button className={viewMode === "list" ? "active" : ""} onClick={() => setViewMode("list")}>List</button>
-            </div>
-            <input placeholder="Search company, role, skill…" value={reqSearch} onChange={(e) => setReqSearch(e.target.value)} />
-            <select value={source} onChange={(e) => setSource(e.target.value)}><option value="">All sources</option>{SOURCES.map((s) => <option key={s}>{s}</option>)}</select>
+      {/* ---- PIPELINE (screenshot: toolbar + board/list + empty state) ---- */}
+      {tab === "requisitions" && (
+      <div id="pipeline" className="anchor">
+        <div className="toolbar">
+          <div className="viewtoggle">
+            <button className={viewMode === "pipeline" ? "active" : ""} onClick={() => setViewMode("pipeline")}>Pipeline</button>
+            <button className={viewMode === "list" ? "active" : ""} onClick={() => setViewMode("list")}>List</button>
           </div>
-          <div className={viewMode === "pipeline" ? "board" : "board hidden"}>
-            {STAGES.map((stage) => (
-              <div className="col" key={stage}>
-                <h4>{stage} · {filteredReqs.filter((r) => r.status === stage).length}</h4>
-                {filteredReqs.filter((r) => r.status === stage).map((r) => (
+          <input placeholder="Search company, role, skill…" value={reqSearch} onChange={(e) => setReqSearch(e.target.value)} />
+          <select value={source} onChange={(e) => setSource(e.target.value)}><option value="">All sources</option>{SOURCES.map((s) => <option key={s}>{s}</option>)}</select>
+        </div>
+        <div className={viewMode === "pipeline" ? "board" : "board hidden"}>
+          {STAGES.map((stage) => (
+            <div className="col" key={stage}>
+              <h4>{stage} · {filteredReqs.filter((r) => r.status === stage).length}</h4>
+              {filteredReqs.filter((r) => r.status === stage).map((r) => {
+                const f = reqFlow(r);
+                const next = nextStageOf(r.status);
+                return (
                   <div className="req" key={r._id} onClick={() => openDetail(r)}>
                     <b>{r.company}</b><span className={`pill ${r.priority === "High" ? "high" : r.priority === "Low" ? "low" : "medium"}`}>{r.priority}</span>
                     <div className="meta">{r.role} · {r.source} · {r.headcount} opening{r.headcount > 1 ? "s" : ""}</div>
                     <div className="meta">{r.location || ""} · Received {fmtDate(r.receivedDate)}</div>
+                    <div className="meta">Step {f.current + 1} of 6 · {FLOW_STEPS[f.current].title}</div>
+                    <div className="meta">{daysAgo(r.stageUpdatedAt || r.updatedAt)} day(s) in {r.status}{r.assignedTo ? ` · ${r.assignedTo}` : ""}{r.deadline ? ` · due ${fmtDate(r.deadline)}` : ""}</div>
+                    {(r.tags || []).map((t) => <span className="tag" key={t}>{t}</span>)}
+                    <div className="meta" style={{ color: "var(--brand)", fontWeight: 700 }}>Next: {f.allDone ? "Done — referral sent" : f.next.label}</div>
+                    {next && (
+                      <button className="btn small" style={{ marginTop: 8 }} onClick={(e) => { e.stopPropagation(); moveStage(r, next); }}>
+                        Move to {next} →
+                      </button>
+                    )}
+                    <div className="meta" style={{ fontSize: 11 }}>{next ? NEXT_STAGE_MEANING[r.status] : "Closed — finished."}</div>
                   </div>
-                ))}
-              </div>
-            ))}
-          </div>
-          {viewMode === "list" && filteredReqs.length > 0 && (
-            <div className="listview">
-              {filteredReqs.map((r) => (
+                );
+              })}
+            </div>
+          ))}
+        </div>
+        {viewMode === "list" && filteredReqs.length > 0 && (
+          <div className="listview">
+            {filteredReqs.map((r) => {
+              const f = reqFlow(r);
+              return (
                 <div className="listrow" key={r._id} onClick={() => openDetail(r)}>
-                  <div><b>{r.company} — {r.role}</b><div className="meta">{r.source} · {r.headcount} opening{r.headcount > 1 ? "s" : ""} · Received {fmtDate(r.receivedDate)}</div></div>
+                  <div><b>{r.company} — {r.role}</b><div className="meta">{r.source} · {r.headcount} opening{r.headcount > 1 ? "s" : ""} · Received {fmtDate(r.receivedDate)} · Step {f.current + 1} of 6 — {f.allDone ? "Done" : f.next.label}</div></div>
                   <span className="pill">{r.status}</span>
                 </div>
-              ))}
-            </div>
-          )}
-          {filteredReqs.length === 0 && (
-            <div className="emptycard">
-              <h3>No requisitions yet</h3>
-              <p>Add your first one — where did it come from, who&apos;s the contact, what role do they need filled?</p>
-              <button className="btn" onClick={() => setReqForm({ source: "Facebook", status: "New", priority: "Medium", headcount: 1, receivedDate: new Date().toISOString().slice(0, 10) })}>+ Add requisition</button>
-            </div>
-          )}
-        </div>)}
+              );
+            })}
+          </div>
+        )}
+        {filteredReqs.length === 0 && (
+          <div className="emptycard">
+            <h3>No requisitions yet</h3>
+            <p>Add your first one — where did it come from, who&apos;s the contact, what role do they need filled?</p>
+            <button className="btn" onClick={() => setReqForm({ source: "Facebook", status: "New", priority: "Medium", headcount: 1, receivedDate: new Date().toISOString().slice(0, 10) })}>+ Add requisition</button>
+          </div>
+        )}
+      </div>)}
 
-        {/* ---- CANDIDATES ---- */}
-        {tab === "requisitions" && (
-        <section id="candidates" className="card anchor">
-          <div className="sectionhead">
-            <div>
-              <h2>Candidates</h2>
-              <p className="sub">Shortlist candidates for a requisition and track them to referral and placement.</p>
-            </div>
-            <button className="btn" onClick={() => setCandForm({ status: "Shortlisted" })}>+ Add candidate</button>
+      {/* ---- CANDIDATES ---- */}
+      {tab === "candidates" && (
+      <section id="candidates" className="card anchor">
+        <div className="sectionhead">
+          <div>
+            <h2>Candidates</h2>
+            <p className="sub">Shortlist candidates for a requisition and track them to referral and placement. Open a requisition to see which candidates match its skills.</p>
           </div>
-          <div className="toolbar">
-            <input placeholder="Search name, role or email…" value={candSearch} onChange={(e) => setCandSearch(e.target.value)} />
-            <select value={candStatus} onChange={(e) => setCandStatus(e.target.value)}><option value="">All statuses</option>{CAND_STATUSES.map((s) => <option key={s}>{s}</option>)}</select>
-          </div>
-          <div style={{ overflowX: "auto" }}>
-            <table>
-              <thead><tr><th>Name</th><th>Role / Skills</th><th>Experience</th><th>Contact</th><th>Status</th><th>Requisition</th><th></th></tr></thead>
-              <tbody>
-                {filteredCands.map((c) => (
-                  <tr key={c._id}>
-                    <td><b>{c.name}</b></td>
-                    <td>{c.role || "—"}<br />{(c.skills || []).map((s) => <span className="tag" key={s}>{s}</span>)}</td>
-                    <td>{c.experienceYears != null ? `${c.experienceYears} yrs` : "—"}</td>
-                    <td>{c.email && <><a href={`mailto:${c.email}`}>{c.email}</a><br /></>}{c.phone && <a href={`tel:${c.phone}`}>{c.phone}</a>}{c.resumeLink && <><br /><a href={c.resumeLink} target="_blank" rel="noreferrer">Resume / LinkedIn</a></>}</td>
-                    <td><span className="pill">{c.status}</span></td>
-                    <td>{c.requisitionId && reqById[c.requisitionId] ? `${reqById[c.requisitionId].company} · ${reqById[c.requisitionId].role}` : "—"}</td>
-                    <td><button className="linkbtn" onClick={() => setCandForm({ ...c, skillsText: (c.skills || []).join(", ") })}>Edit</button> <button className="linkbtn" onClick={() => remove("candidates", c._id)}>Delete</button></td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-          {filteredCands.length === 0 && <p className="empty">No candidates yet.</p>}
-        </section>)}
+          <button className="btn" onClick={() => setCandForm({ status: "Shortlisted" })}>+ Add candidate</button>
+        </div>
+        <div className="toolbar">
+          <input placeholder="Search name, role, skill or email…" value={candSearch} onChange={(e) => setCandSearch(e.target.value)} />
+          <select value={candStatus} onChange={(e) => setCandStatus(e.target.value)}><option value="">All statuses</option>{CAND_STATUSES.map((s) => <option key={s}>{s}</option>)}</select>
+        </div>
+        <div style={{ overflowX: "auto" }}>
+          <table>
+            <thead><tr><th>Name</th><th>Role / Skills</th><th>Experience</th><th>Contact</th><th>Status</th><th>Requisition</th><th></th></tr></thead>
+            <tbody>
+              {filteredCands.map((c) => (
+                <tr key={c._id}>
+                  <td><b>{c.name}</b></td>
+                  <td>{c.role || "—"}<br />{(c.skills || []).map((s) => <span className="tag" key={s}>{s}</span>)}</td>
+                  <td>{c.experienceYears != null ? `${c.experienceYears} yrs` : "—"}</td>
+                  <td>{c.email && <><a href={`mailto:${c.email}`}>{c.email}</a><br /></>}{c.phone && <a href={`tel:${c.phone}`}>{c.phone}</a>}{c.resumeLink && <><br /><a href={c.resumeLink} target="_blank" rel="noreferrer">Resume / LinkedIn</a></>}</td>
+                  <td><span className="pill">{c.status}</span></td>
+                  <td>{c.requisitionId && reqById[c.requisitionId] ? `${reqById[c.requisitionId].company} · ${reqById[c.requisitionId].role}` : "—"}</td>
+                  <td><button className="linkbtn" onClick={() => setCandForm({ ...c, skillsText: (c.skills || []).join(", ") })}>Edit</button> <button className="linkbtn" onClick={() => remove("candidates", c._id)}>Delete</button></td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+        {filteredCands.length === 0 && <p className="empty">No candidates yet.</p>}
+      </section>)}
+
       {/* Requisition form */}
       {reqForm && (
         <div className="modal-back" onClick={() => setReqForm(null)}>
           <div className="modal" onClick={(e) => e.stopPropagation()}>
             <h2>{reqForm._id ? "Edit requisition" : "New requisition"}</h2>
+            <p className="meta">Step 1 of 6 — collect the requisition. After saving, the dashboard will tell you the next step: find who to contact at this company.</p>
             <form onSubmit={saveReq}>
               <div className="grid2">
                 <div><label>Company *</label><input required value={reqForm.company || ""} onChange={(e) => setReqForm({ ...reqForm, company: e.target.value })} /></div>
@@ -403,8 +864,11 @@ export default function Dashboard() {
                 <div><label>Priority</label><select value={reqForm.priority || "Medium"} onChange={(e) => setReqForm({ ...reqForm, priority: e.target.value })}><option>Low</option><option>Medium</option><option>High</option></select></div>
                 <div><label>Received date</label><input type="date" value={(reqForm.receivedDate || "").slice(0, 10)} onChange={(e) => setReqForm({ ...reqForm, receivedDate: e.target.value })} /></div>
                 <div><label>Status</label><select value={reqForm.status || "New"} onChange={(e) => setReqForm({ ...reqForm, status: e.target.value })}>{STAGES.map((s) => <option key={s}>{s}</option>)}</select></div>
+                <div><label>Assigned to (team member)</label><input value={reqForm.assignedTo || ""} onChange={(e) => setReqForm({ ...reqForm, assignedTo: e.target.value })} placeholder="e.g. office manager" /></div>
+                <div><label>Deadline</label><input type="date" value={(reqForm.deadline || "").slice(0, 10)} onChange={(e) => setReqForm({ ...reqForm, deadline: e.target.value })} /></div>
               </div>
               <label>Skills (comma separated)</label><input value={reqForm.skillsText ?? (reqForm.skills || []).join(", ")} onChange={(e) => setReqForm({ ...reqForm, skillsText: e.target.value })} placeholder="React, Node.js, TypeScript" />
+              <label>Tags (comma separated)</label><input value={reqForm.tagsText ?? (reqForm.tags || []).join(", ")} onChange={(e) => setReqForm({ ...reqForm, tagsText: e.target.value })} placeholder="urgent, tech, remote" />
               <label>Notes</label><textarea rows={3} value={reqForm.notes || ""} onChange={(e) => setReqForm({ ...reqForm, notes: e.target.value })} />
               <div className="actions"><button type="button" className="btn secondary" onClick={() => setReqForm(null)}>Cancel</button><button className="btn" type="submit">Save requisition</button></div>
             </form>
@@ -468,51 +932,113 @@ export default function Dashboard() {
         </div>
       )}
 
-      {/* Requisition detail */}
-      {detail && (
-        <div className="modal-back" onClick={() => setDetail(null)}>
+      {/* Communication note form (add / edit) */}
+      {tpForm && (
+        <div className="modal-back" onClick={() => setTpForm(null)}>
           <div className="modal" onClick={(e) => e.stopPropagation()}>
+            <h2>{tpForm._id ? "Edit communication note" : "Log a conversation"}</h2>
+            <p className="meta">Who did you talk to, what did they say, what happens next? This becomes the conversation timeline for the person and the requisition.</p>
+            <form onSubmit={saveTouchpoint}>
+              <div className="grid2">
+                <div><label>Type</label><select value={tpForm.type} onChange={(e) => setTpForm({ ...tpForm, type: e.target.value })}>{TOUCH_TYPES.map((t) => <option key={t}>{t}</option>)}</select></div>
+                <div><label>Date</label><input type="date" value={tpForm.date} onChange={(e) => setTpForm({ ...tpForm, date: e.target.value })} /></div>
+                <div><label>Who did you speak to?</label><select value={tpForm.personId} onChange={(e) => setTpForm({ ...tpForm, personId: e.target.value })}><option value="">—</option>{people.map((p) => <option key={p._id} value={p._id}>{p.name} · {p.company}</option>)}</select></div>
+                <div><label>Reply status</label><select value={tpForm.replyStatus} onChange={(e) => setTpForm({ ...tpForm, replyStatus: e.target.value })}>{REPLY_STATUSES.map((s) => <option key={s}>{s}</option>)}</select></div>
+                <div><label>Next follow-up date</label><input type="date" value={tpForm.nextFollowUpDate} onChange={(e) => setTpForm({ ...tpForm, nextFollowUpDate: e.target.value })} /></div>
+                <div><label>Requisition</label><select value={tpForm.requisitionId} onChange={(e) => setTpForm({ ...tpForm, requisitionId: e.target.value })}><option value="">None</option>{reqs.map((r) => <option key={r._id} value={r._id}>{r.company} · {r.role}</option>)}</select></div>
+              </div>
+              <label>Summary — what was the conversation about?</label><textarea rows={2} value={tpForm.notes} onChange={(e) => setTpForm({ ...tpForm, notes: e.target.value })} placeholder="e.g. Discussed the React role, they need 2 developers by next month…" />
+              <label>What did they say / promise?</label><textarea rows={2} value={tpForm.outcome} onChange={(e) => setTpForm({ ...tpForm, outcome: e.target.value })} placeholder="e.g. Will share the JD on WhatsApp tomorrow" />
+              <label>Next step</label><input value={tpForm.nextStep} onChange={(e) => setTpForm({ ...tpForm, nextStep: e.target.value })} placeholder="e.g. Send 3 CVs by Thursday" />
+              <div className="actions"><button type="button" className="btn secondary" onClick={() => setTpForm(null)}>Cancel</button><button className="btn" type="submit">Save note</button></div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Requisition detail — with the 6-step flow, next step, matching, timeline */}
+      {detail && (() => {
+        const f = reqFlow(detail);
+        const matches = matchingFor(detail);
+        const next = nextStageOf(detail.status);
+        return (
+        <div className="modal-back" onClick={() => setDetail(null)}>
+          <div className="modal modalwide" onClick={(e) => e.stopPropagation()}>
             <h2>{detail.company} — {detail.role}</h2>
-            <p style={{ color: "var(--muted)" }}>{detail.source} · {detail.headcount} opening{detail.headcount > 1 ? "s" : ""} · {detail.location || ""} · {detail.budget || ""} · Received {fmtDate(detail.receivedDate)}</p>
-            <p>{(detail.skills || []).map((s) => <span className="tag" key={s}>{s}</span>)}</p>
+            <p style={{ color: "var(--muted)" }}>{detail.source} · {detail.headcount} opening{detail.headcount > 1 ? "s" : ""} · {detail.location || ""} · {detail.budget || ""} · Received {fmtDate(detail.receivedDate)}{detail.assignedTo ? ` · Assigned to ${detail.assignedTo}` : ""}{detail.deadline ? ` · Deadline ${fmtDate(detail.deadline)}` : ""}</p>
+            <p>{(detail.skills || []).map((s) => <span className="tag" key={s}>{s}</span>)}{(detail.tags || []).map((t) => <span className="tag" key={t}>#{t}</span>)}</p>
             {detail.notes && <p>{detail.notes}</p>}
-            <label>Move stage</label>
-            <select value={detail.status} onChange={(e) => moveStage(detail, e.target.value)}>{STAGES.map((s) => <option key={s}>{s}</option>)}</select>
+
+            {/* Step-by-step progress */}
+            <div className="stepper">
+              {FLOW_STEPS.map((s, i) => (
+                <div key={s.n} className={`stepbox ${f.done[i] ? "done" : i === f.current ? "current" : "todo"}`}>
+                  <span className="stepnum">{f.done[i] ? "✓" : s.n}</span>
+                  <b>{s.title}</b>
+                  <span className="meta">{f.done[i] ? "Done" : i === f.current ? "Now" : s.hint}</span>
+                </div>
+              ))}
+            </div>
+            <div className="nextstep">
+              <div>
+                <b>{f.allDone ? "All steps done — referral sent." : `Step ${f.current + 1} of 6 — ${FLOW_STEPS[f.current].title}`}</b>
+                <div className="meta">{f.allDone ? "This requisition has been through the whole flow." : f.next.label}</div>
+              </div>
+              {!f.allDone && <button className="btn" onClick={() => doNextStep(detail)}>{f.next.cta} →</button>}
+            </div>
+
+            <div style={{ display: "flex", gap: 12, alignItems: "center", flexWrap: "wrap", marginTop: 12 }}>
+              <label style={{ margin: 0 }}>Stage: </label>
+              <select style={{ width: "auto" }} value={detail.status} onChange={(e) => moveStage(detail, e.target.value)}>{STAGES.map((s) => <option key={s}>{s}</option>)}</select>
+              <span className="meta">{daysAgo(detail.stageUpdatedAt || detail.updatedAt)} day(s) in {detail.status}</span>
+              {next && <button className="btn small" onClick={() => moveStage(detail, next)}>Move to {next} →</button>}
+              {next && <span className="meta">{NEXT_STAGE_MEANING[detail.status]}</span>}
+            </div>
 
             <h3 style={{ marginTop: 20 }}>Contacts</h3>
-            {detailPeople.length === 0 && <p style={{ color: "var(--muted)" }}>No contact person yet — add one and link it to this requisition.</p>}
+            {detailPeople.length === 0 && <p style={{ color: "var(--muted)" }}>No contact person yet — step 2 is to add one and link it to this requisition.</p>}
             {detailPeople.map((p) => (
               <div key={p._id} style={{ padding: "8px 0", borderBottom: "1px solid var(--line)" }}>
                 <b>{p.name}</b> · {p.role || ""} · <span className={statusClass(p.connectionStatus)}>{p.connectionStatus}</span><br />
                 {p.email && <a href={`mailto:${p.email}`}>{p.email}</a>} {p.whatsapp && <a href={waLink(p.whatsapp)} target="_blank" rel="noreferrer">WhatsApp</a>} {p.phone && <a href={`tel:${p.phone}`}>{p.phone}</a>}
                 {p.linkedin && <> · <a href={p.linkedin.startsWith("http") ? p.linkedin : `https://${p.linkedin}`} target="_blank" rel="noreferrer">LinkedIn</a></>}
                 {p.notes && <div style={{ fontSize: 13, color: "var(--muted)" }}>{p.notes}</div>}
-                <div style={{ fontSize: 13, color: "var(--muted)" }}>Touch history: {detailTouch.filter((t) => t.personId === p._id).length} follow-up(s) with this person</div>
+                <div style={{ fontSize: 13, color: "var(--muted)" }}>Touch history: {detailTouch.filter((t) => t.personId === p._id).length} conversation(s) with this person</div>
               </div>
             ))}
             <button className="btn secondary small" style={{ marginTop: 10 }} onClick={() => setPersonForm({ company: detail.company, requisitionId: detail._id, connectionStatus: "To Contact" })}>+ Add contact for this company</button>
 
-            <h3 style={{ marginTop: 20 }}>Follow-up timeline</h3>
+            <h3 style={{ marginTop: 20 }}>Communication timeline</h3>
+            {detailTouch.length === 0 && <p style={{ color: "var(--muted)" }}>No conversations logged yet. Log every call, WhatsApp and email here — who you spoke to, what they said, and what happens next.</p>}
             <ul className="timeline">
               {detailTouch.map((t) => (
-                <li key={t._id}><b>{t.type}</b> · {fmtDate(t.date)} {t.notes ? `— ${t.notes}` : ""}<br /><span style={{ color: "var(--muted)", fontSize: 13 }}>Next follow-up: {fmtDate(t.nextFollowUpDate)}</span></li>
+                <li key={t._id}>
+                  <b>{t.type}</b> · {fmtDate(t.date)}{t.personId && personById[t.personId] ? ` · with ${personById[t.personId].name}` : ""}
+                  <span className={`pill ${t.replyStatus === "Replied" ? "low" : t.replyStatus === "No reply yet" ? "high" : "medium"}`}>{t.replyStatus || "Waiting for reply"}</span>
+                  {t.notes && <div>{t.notes}</div>}
+                  {t.outcome && <div style={{ fontSize: 13 }}>They said / promised: {t.outcome}</div>}
+                  {t.nextStep && <div style={{ fontSize: 13, color: "var(--brand)", fontWeight: 600 }}>Next step: {t.nextStep}</div>}
+                  <div style={{ color: "var(--muted)", fontSize: 13 }}>Next follow-up: {fmtDate(t.nextFollowUpDate)}</div>
+                  <div>
+                    <button className="linkbtn" onClick={() => setTpForm({ _id: t._id, type: t.type, date: (t.date || "").slice(0, 10), notes: t.notes || "", outcome: t.outcome || "", nextStep: t.nextStep || "", replyStatus: t.replyStatus || "Waiting for reply", nextFollowUpDate: (t.nextFollowUpDate || "").slice(0, 10), personId: t.personId || "", requisitionId: t.requisitionId || "" })}>Edit</button>{" "}
+                    <button className="linkbtn" onClick={() => remove("touchpoints", t._id)}>Delete</button>
+                  </div>
+                </li>
               ))}
             </ul>
-            {detailTouch.length === 0 && <p style={{ color: "var(--muted)" }}>No follow-ups logged yet.</p>}
-            {tpForm ? (
-              <form onSubmit={saveTouchpoint}>
-                <div className="grid2">
-                  <div><label>Type</label><select value={tpForm.type} onChange={(e) => setTpForm({ ...tpForm, type: e.target.value })}><option>Email</option><option>WhatsApp</option><option>Phone Call</option></select></div>
-                  <div><label>Date</label><input type="date" value={tpForm.date} onChange={(e) => setTpForm({ ...tpForm, date: e.target.value })} /></div>
-                  <div><label>Contact person</label><select value={tpForm.personId} onChange={(e) => setTpForm({ ...tpForm, personId: e.target.value })}><option value="">—</option>{detailPeople.map((p) => <option key={p._id} value={p._id}>{p.name}</option>)}</select></div>
-                  <div><label>Next follow-up date</label><input type="date" value={tpForm.nextFollowUpDate} onChange={(e) => setTpForm({ ...tpForm, nextFollowUpDate: e.target.value })} /></div>
-                </div>
-                <label>Notes</label><textarea rows={2} value={tpForm.notes} onChange={(e) => setTpForm({ ...tpForm, notes: e.target.value })} />
-                <div className="actions"><button type="button" className="btn secondary" onClick={() => setTpForm(null)}>Cancel</button><button className="btn" type="submit">Log follow-up</button></div>
-              </form>
-            ) : (
-              <button className="btn small" onClick={() => setTpForm({ type: "WhatsApp", date: new Date().toISOString().slice(0, 10), notes: "", nextFollowUpDate: "", personId: "" })}>+ Log follow-up</button>
-            )}
+            <button className="btn small" onClick={() => setTpForm({ type: "WhatsApp", date: new Date().toISOString().slice(0, 10), notes: "", outcome: "", nextStep: "", replyStatus: "Waiting for reply", nextFollowUpDate: "", personId: detailPeople[0]?._id || "", requisitionId: detail._id })}>+ Log a conversation</button>
+
+            <h3 style={{ marginTop: 20 }}>Matching candidates</h3>
+            <p className="meta">Candidates in your database whose skills match this role ({(detail.skills || []).join(", ") || "no skills listed"}).</p>
+            {matches.length === 0 && <p style={{ color: "var(--muted)" }}>No matching candidates yet. Add candidates with matching skills, or shortlist one below.</p>}
+            {matches.map(({ c, match, pct }) => (
+              <div key={c._id} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, padding: "8px 0", borderBottom: "1px solid var(--line)" }}>
+                <span><b>{c.name}</b> · {c.role || ""} · <span className="pill">{pct}% match</span> {match.map((s) => <span className="tag" key={s}>{s}</span>)} <span className="pill">{c.status}</span></span>
+                {c.requisitionId === detail._id
+                  ? <span className="meta">Shortlisted for this role</span>
+                  : <button className="linkbtn" onClick={async () => { await api(`/api/candidates/${c._id}`, { method: "PUT", body: JSON.stringify({ requisitionId: detail._id, status: "Shortlisted" }) }); load(); openDetail(detail); }}>Shortlist →</button>}
+              </div>
+            ))}
 
             <h3 style={{ marginTop: 20 }}>Shortlisted candidates</h3>
             {detailCands.map((c) => (
@@ -526,9 +1052,115 @@ export default function Dashboard() {
 
             <div className="actions">
               <button className="btn danger" onClick={() => remove("requisitions", detail._id)}>Delete requisition</button>
-              <button className="btn secondary" onClick={() => setReqForm({ ...detail, skillsText: (detail.skills || []).join(", ") })}>Edit</button>
+              <button className="btn secondary" onClick={() => setReqForm({ ...detail, skillsText: (detail.skills || []).join(", "), tagsText: (detail.tags || []).join(", ") })}>Edit</button>
               <button className="btn" onClick={() => setDetail(null)}>Close</button>
             </div>
+          </div>
+        </div>
+        );
+      })()}
+
+      {/* Person detail — full communication history */}
+      {personDetail && (
+        <div className="modal-back" onClick={() => setPersonDetail(null)}>
+          <div className="modal" onClick={(e) => e.stopPropagation()}>
+            <h2>{personDetail.name}</h2>
+            <p style={{ color: "var(--muted)" }}>{personDetail.role || ""} · {personDetail.company} · <span className={statusClass(personDetail.connectionStatus)}>{personDetail.connectionStatus}</span></p>
+            <div className="contactbtns">
+              {personDetail.email && <a className="cbtn" href={`mailto:${personDetail.email}`}>Email</a>}
+              {personDetail.phone && <a className="cbtn" href={`tel:${personDetail.phone}`}>Call</a>}
+              {personDetail.whatsapp && <a className="cbtn" href={waLink(personDetail.whatsapp)} target="_blank" rel="noreferrer">WhatsApp</a>}
+              {personDetail.linkedin && <a className="cbtn" href={personDetail.linkedin.startsWith("http") ? personDetail.linkedin : `https://${personDetail.linkedin}`} target="_blank" rel="noreferrer">LinkedIn</a>}
+            </div>
+            {personDetail.notes && <p style={{ marginTop: 12 }}>{personDetail.notes}</p>}
+            <h3 style={{ marginTop: 20 }}>Requisitions at {personDetail.company}</h3>
+            {personDetailReqs.length === 0 && <p className="meta">No requisitions linked to this person/company yet.</p>}
+            {personDetailReqs.map((r) => (
+              <div key={r._id} className="listrow" style={{ marginBottom: 8, cursor: "pointer" }} onClick={() => { setPersonDetail(null); openDetail(r); }}>
+                <div><b>{r.company} — {r.role}</b><div className="meta">Step {reqFlow(r).current + 1} of 6 · {reqFlow(r).allDone ? "Done" : reqFlow(r).next.label}</div></div>
+                <span className="pill">{r.status}</span>
+              </div>
+            ))}
+            <h3 style={{ marginTop: 20 }}>Conversation history</h3>
+            {personDetailTouch.length === 0 && <p className="meta">No conversations with this person yet. Log the first one below.</p>}
+            <ul className="timeline">
+              {personDetailTouch.map((t) => (
+                <li key={t._id}>
+                  <b>{t.type}</b> · {fmtDate(t.date)}
+                  <span className={`pill ${t.replyStatus === "Replied" ? "low" : "high"}`}>{t.replyStatus || "Waiting for reply"}</span>
+                  {t.notes && <div>{t.notes}</div>}
+                  {t.outcome && <div style={{ fontSize: 13 }}>They said / promised: {t.outcome}</div>}
+                  {t.nextStep && <div style={{ fontSize: 13, color: "var(--brand)", fontWeight: 600 }}>Next step: {t.nextStep}</div>}
+                  <div style={{ color: "var(--muted)", fontSize: 13 }}>Next follow-up: {fmtDate(t.nextFollowUpDate)}</div>
+                </li>
+              ))}
+            </ul>
+            <button className="btn small" onClick={() => setTpForm({ type: "WhatsApp", date: new Date().toISOString().slice(0, 10), notes: "", outcome: "", nextStep: "", replyStatus: "Waiting for reply", nextFollowUpDate: "", personId: personDetail._id, requisitionId: personDetail.requisitionId || "" })}>+ Log a conversation</button>
+            <div className="actions">
+              <button className="btn secondary" onClick={() => setPersonForm(personDetail)}>Edit person</button>
+              <button className="btn" onClick={() => setPersonDetail(null)}>Close</button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Company profile detail */}
+      {companyDetail && (
+        <div className="modal-back" onClick={() => setCompanyDetail(null)}>
+          <div className="modal modalwide" onClick={(e) => e.stopPropagation()}>
+            <h2>{companyDetail.company}</h2>
+            <p style={{ color: "var(--muted)" }}>
+              <span className={statusClass(companyDetail.partnerStatus === "Active Partner" ? "Active Partner" : "Dormant")}>{companyDetail.partnerStatus}</span>{" "}
+              {companyDetail.requisitions} requisition(s) · {companyDetail.people} contact(s) · {companyDetail.placed} placed
+              {companyDetail.latestActivity ? ` · Last activity ${fmtDate(companyDetail.latestActivity)}` : ""}
+            </p>
+            <h3>Requisitions</h3>
+            {companyDetail.requisitionList.length === 0 && <p className="meta">No requisitions for this company yet.</p>}
+            {companyDetail.requisitionList.map((r) => (
+              <div key={r._id} className="listrow" style={{ marginBottom: 8, cursor: "pointer" }} onClick={() => { setCompanyDetail(null); openDetail(r); }}>
+                <div><b>{r.role}</b><div className="meta">{r.source} · Step {reqFlow(r).current + 1} of 6 · {reqFlow(r).allDone ? "Done" : reqFlow(r).next.label}</div></div>
+                <span className="pill">{r.status}</span>
+              </div>
+            ))}
+            <h3 style={{ marginTop: 18 }}>Contacts</h3>
+            {companyDetail.contacts.map((p) => (
+              <div key={p._id} style={{ padding: "8px 0", borderBottom: "1px solid var(--line)" }}>
+                <b>{p.name}</b> · {p.role || ""} · <span className={statusClass(p.connectionStatus)}>{p.connectionStatus}</span>
+                {p.email && <> · <a href={`mailto:${p.email}`}>{p.email}</a></>}
+                {p.whatsapp && <> · <a href={waLink(p.whatsapp)} target="_blank" rel="noreferrer">WhatsApp</a></>}
+              </div>
+            ))}
+            <h3 style={{ marginTop: 18 }}>Placement history</h3>
+            <p className="meta">{companyDetail.placed} candidate(s) placed at this company. Candidates sent as referrals count toward the Reports → Placements by company table.</p>
+            <div className="actions">
+              <button className="btn secondary" onClick={() => { setCompanyDetail(null); setTab("people"); setPersonCompany(companyDetail.company); }}>View people</button>
+              <button className="btn" onClick={() => setCompanyDetail(null)}>Close</button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* CSV import */}
+      {importOpen && (
+        <div className="modal-back" onClick={() => setImportOpen(false)}>
+          <div className="modal" onClick={(e) => e.stopPropagation()}>
+            <h2>Import from CSV</h2>
+            <p className="meta">Upload a spreadsheet exported as CSV. Columns are matched by header name. Requisitions need <b>company</b> and <b>role</b>; people need <b>name</b> and <b>company</b>. At most 200 rows per import.</p>
+            <label>What are you importing?</label>
+            <select value={importKind} onChange={(e) => setImportKind(e.target.value as "requisitions" | "people")}>
+              <option value="requisitions">Requisitions — company, role, source, skills, priority, status…</option>
+              <option value="people">People — name, company, role, email, phone, whatsapp, linkedin, connectionStatus…</option>
+            </select>
+            <label>CSV file</label>
+            <input type="file" accept=".csv,text/csv" onChange={(e) => { const f = e.target.files?.[0]; if (f) handleImportFile(f); }} />
+            {importPreview.length > 0 && (
+              <div style={{ marginTop: 12 }}>
+                <p><b>{importPreview.length} row(s) ready to import.</b> First row: {Object.entries(importPreview[0]).slice(0, 4).map(([k, v]) => `${k}: ${v}`).join(" · ")}</p>
+                <button className="btn" onClick={runImport}>Import {importPreview.length} row(s)</button>
+              </div>
+            )}
+            {importResult && <p style={{ marginTop: 12 }}>{importResult}</p>}
+            <div className="actions"><button className="btn secondary" onClick={() => setImportOpen(false)}>Close</button></div>
           </div>
         </div>
       )}

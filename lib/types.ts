@@ -13,6 +13,11 @@ export interface RequisitionDTO {
   receivedDate: string;
   status: string;
   notes?: string;
+  tags: string[];
+  assignedTo?: string;
+  deadline?: string;
+  createdBy?: string;
+  stageUpdatedAt: string;
   createdAt: string;
   updatedAt: string;
 }
@@ -35,14 +40,73 @@ export interface PersonDTO {
 
 export interface TouchpointDTO {
   _id: string;
-  requisitionId: string;
+  requisitionId?: string;
   personId?: string;
   type: string;
   date: string;
   notes?: string;
+  outcome?: string;
+  nextStep?: string;
+  replyStatus: string;
   nextFollowUpDate?: string;
   createdAt: string;
   updatedAt: string;
+}
+
+export interface TaskDTO {
+  _id: string;
+  title: string;
+  description?: string;
+  priority: string;
+  dueDate?: string;
+  done: boolean;
+  assignedTo?: string;
+  relatedType: string;
+  relatedId?: string;
+  relatedLabel?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ActivityDTO {
+  _id: string;
+  action: string;
+  entityType?: string;
+  entityId?: string;
+  entityLabel?: string;
+  actor?: string;
+  details?: string;
+  createdAt: string;
+}
+
+export interface CompanyDTO {
+  company: string;
+  requisitions: number;
+  people: number;
+  candidates: number;
+  placed: number;
+  activePartners: number;
+  partnerStatus: string;
+  latestActivity?: string;
+  contacts: PersonDTO[];
+  requisitionList: RequisitionDTO[];
+}
+
+export interface ReportDTO {
+  totalRequisitions: number;
+  totalPeople: number;
+  totalCandidates: number;
+  placed: number;
+  bySource: Record<string, number>;
+  byStage: Record<string, number>;
+  byPriority: Record<string, number>;
+  conversion: { newCount: number; booked: number; referred: number; placed: number; newToBookedPct: number; bookedToReferredPct: number; referredToPlacedPct: number };
+  placementsByCompany: { company: string; placed: number; referred: number; requisitions: number }[];
+  monthly: { month: string; requisitions: number; placed: number }[];
+  followUpsDue: number;
+  followUpsOverdue: number;
+  waitingForReply: number;
+  activePartners: number;
 }
 
 export interface CandidateDTO {

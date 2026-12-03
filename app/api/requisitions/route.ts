@@ -5,13 +5,22 @@ import { Requisition } from "@/lib/models";
 export const dynamic = "force-dynamic";
 
 function normalise(body: Record<string, unknown>): Record<string, unknown> {
+  const out: Record<string, unknown> = { ...body };
   const skillsRaw = body.skills;
-  const skills = Array.isArray(skillsRaw)
+  out.skills = Array.isArray(skillsRaw)
     ? skillsRaw.map(String).map((s) => s.trim()).filter(Boolean)
     : typeof skillsRaw === "string"
       ? skillsRaw.split(",").map((s) => s.trim()).filter(Boolean)
       : [];
-  return { ...body, skills };
+  const tagsRaw = body.tags;
+  out.tags = Array.isArray(tagsRaw)
+    ? tagsRaw.map(String).map((s) => s.trim()).filter(Boolean)
+    : typeof tagsRaw === "string"
+      ? tagsRaw.split(",").map((s) => s.trim()).filter(Boolean)
+      : [];
+  if (out.deadline === "") delete out.deadline;
+  if (out.assignedTo === "") delete out.assignedTo;
+  return out;
 }
 
 export async function GET(req: NextRequest) {
@@ -30,6 +39,8 @@ export async function GET(req: NextRequest) {
         { company: { $regex: search, $options: "i" } },
         { role: { $regex: search, $options: "i" } },
         { location: { $regex: search, $options: "i" } },
+        { tags: { $regex: search, $options: "i" } },
+        { skills: { $regex: search, $options: "i" } },
       ];
     }
     const items = await Requisition.find(q).sort({ updatedAt: -1 }).lean();
