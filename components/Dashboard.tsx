@@ -8,13 +8,13 @@ const SOURCES = ["Facebook", "WhatsApp", "Instagram", "LinkedIn", "Other"];
 const CONN_STATUSES = ["To Find", "To Contact", "Connecting", "Connected", "Active Partner", "Dormant"];
 const CAND_STATUSES = ["Shortlisted", "Sent as Referral", "Placed", "Rejected"];
 
-// v3 flow, shown as 5 numbered steps at the top of the page.
+// 5-step flow, shown as pills at the top of the page (screenshot).
 const FLOW = [
-  { n: 1, title: "Collect requisition", text: "From Facebook, WhatsApp, Instagram & LinkedIn", target: "pipeline" },
-  { n: 2, title: "Find who to contact", text: "Who is the right person at that company?", target: "people" },
-  { n: 3, title: "Establish connection", text: "Reach out and build the relationship", target: "people" },
-  { n: 4, title: "Follow up & book", text: "Email, WhatsApp & calls until it is booked", target: "followups" },
-  { n: 5, title: "Shortlist & refer", text: "Send the best candidates as referrals", target: "candidates" },
+  { n: 1, title: "Collect requisition", target: "pipeline" },
+  { n: 2, title: "Find who to contact", target: "people" },
+  { n: 3, title: "Establish connection", target: "people" },
+  { n: 4, title: "Follow up & book", target: "followups" },
+  { n: 5, title: "Shortlist & refer", target: "candidates" },
 ];
 
 function fmtDate(d?: string) {
@@ -57,6 +57,8 @@ export default function Dashboard() {
   const [personCompany, setPersonCompany] = useState("");
   const [showToEstablish, setShowToEstablish] = useState(false);
   const [candStatus, setCandStatus] = useState("");
+  const [tab, setTab] = useState<"requisitions" | "people">("requisitions");
+  const [viewMode, setViewMode] = useState<"pipeline" | "list">("pipeline");
 
   const [reqForm, setReqForm] = useState<Partial<RequisitionDTO> & { skillsText?: string } | null>(null);
   const [personForm, setPersonForm] = useState<Partial<PersonDTO> | null>(null);
@@ -177,47 +179,51 @@ export default function Dashboard() {
   function scrollTo(id: string) {
     document.getElementById(id)?.scrollIntoView({ behavior: "smooth" });
   }
+  function goTo(target: string) {
+    if (target === "people") setTab("people");
+    else setTab("requisitions");
+    setTimeout(() => scrollTo(target), 50);
+  }
 
   return (
-    <div className="shell">
-      <aside className="sidebar">
-        <div className="brand">PR Partner<small>Relation Management</small></div>
-        <nav className="nav">
-          <button onClick={() => scrollTo("people")}>People &amp; Connections</button>
-          <button onClick={() => scrollTo("pipeline")}>Pipeline</button>
-          <button onClick={() => scrollTo("candidates")}>Candidates</button>
-          <div className="hint">How it works</div>
-          <div style={{ fontSize: 12, color: "#94a3b8", padding: "0 12px", lineHeight: 1.9 }}>
-            1 · Collect requisition<br />2 · Find who to contact<br />3 · Establish connection<br />4 · Follow up &amp; book<br />5 · Shortlist &amp; refer
-          </div>
-          <div className="hint">Quick add</div>
-          <button className="btn" onClick={() => setPersonForm({ connectionStatus: "To Find" })}>+ Add person</button>
-          <button className="btn secondary" style={{ marginTop: 8 }} onClick={() => setReqForm({ source: "Facebook", status: "New", priority: "Medium", headcount: 1, receivedDate: new Date().toISOString().slice(0, 10) })}>+ New requisition</button>
-        </nav>
-      </aside>
-
-      <main className="main">
-        {/* ---- v3 header: title + 5-step flow ---- */}
-        <div className="topbar">
-          <div>
-            <h1>PR Partner Relation Management</h1>
-            <p>Requisitions from Facebook, WhatsApp, Instagram and LinkedIn — and the people you need to connect with at each company.</p>
-          </div>
-          <div style={{ display: "flex", gap: 8 }}>
-            <button className="btn secondary" onClick={() => setPersonForm({ connectionStatus: "To Find" })}>+ Add person</button>
-            <button className="btn" onClick={() => setReqForm({ source: "Facebook", status: "New", priority: "Medium", headcount: 1, receivedDate: new Date().toISOString().slice(0, 10) })}>+ New requisition</button>
-          </div>
+    <div className="page">
+      {/* ---- Screenshot header ---- */}
+      <header className="hero">
+        <div>
+          <div className="kicker">PR · Partner Relation Management</div>
+          <h1>Partners, people<br />&amp; requisitions.</h1>
+          <p className="hero-sub">Collect a requisition, find out who to contact at that company, establish the connection — then follow up, book it, shortlist candidates and send the referral.</p>
         </div>
+        <button className="btn" onClick={() => setReqForm({ source: "Facebook", status: "New", priority: "Medium", headcount: 1, receivedDate: new Date().toISOString().slice(0, 10) })}>+ New requisition</button>
+      </header>
 
-        <div className="flow">
-          {FLOW.map((s) => (
-            <button key={s.n} className="step" onClick={() => scrollTo(s.target)}>
+      <div className="steps">
+        {FLOW.map((s, i) => (
+          <span key={s.n} style={{ display: "flex", alignItems: "center", gap: 8 }}>
+            <button className="steppill" onClick={() => goTo(s.target)}>
               <span className="stepnum">{s.n}</span>
-              <b>{s.title}</b>
-              <span>{s.text}</span>
+              {s.title}
             </button>
+            {i < FLOW.length - 1 && <span className="steparrow">→</span>}
+          </span>
+        ))}
+      </div>
+
+      <div className="tabs">
+        <button className={tab === "requisitions" ? "tab active" : "tab"} onClick={() => setTab("requisitions")}>Requisitions</button>
+        <button className={tab === "people" ? "tab active" : "tab"} onClick={() => setTab("people")}>People &amp; Connections</button>
+      </div>
+
+      {tab === "requisitions" && (
+        <div className="stagecards">
+          {STAGES.map((stage) => (
+            <div className="stagecard" key={stage}>
+              <div className="n">{reqs.filter((r) => r.status === stage).length}</div>
+              <div className="l">{stage}</div>
+            </div>
           ))}
         </div>
+      )}
 
         {configured === false && (
           <div className="setup">
@@ -228,20 +234,6 @@ export default function Dashboard() {
         )}
         {error && <div className="setup"><p>{error}</p></div>}
 
-        {stats && (
-          <div className="stats">
-            <div className="stat"><div className="n">{stats.totalRequisitions}</div><div className="l">Total requisitions</div></div>
-            <div className="stat"><div className="n">{stats.booked}</div><div className="l">Booked</div></div>
-            <div className="stat"><div className="n">{stats.inFollowUp}</div><div className="l">In follow-up</div></div>
-            <div className="stat"><div className="n">{stats.referred}</div><div className="l">Referred</div></div>
-            <div className="stat"><div className="n">{stats.activePartners}</div><div className="l">Active partners</div></div>
-            <div className="stat warn"><div className="n">{stats.followUpsDue}</div><div className="l">Follow-ups due · {stats.followUpsOverdue} overdue</div></div>
-            <div className="stat"><div className="n">{stats.totalPeople}</div><div className="l">People / contacts</div></div>
-            <div className="stat"><div className="n">{stats.placed}</div><div className="l">Candidates placed</div></div>
-          </div>
-        )}
-
-        <div id="followups" className="anchor" />
         {due.length > 0 && (
           <div className="due">
             <h3>Follow-ups due</h3>
@@ -253,7 +245,8 @@ export default function Dashboard() {
           </div>
         )}
 
-        {/* ---- 1 · PEOPLE & CONNECTIONS FIRST (v3) ---- */}
+        {/* ---- PEOPLE & CONNECTIONS (tab) ---- */}
+        {tab === "people" && (
         <section id="people" className="card anchor">
           <div className="sectionhead">
             <div>
@@ -313,22 +306,20 @@ export default function Dashboard() {
             ))}
           </div>
           {filteredPeople.length === 0 && <p className="empty">No people match. Add a contact person for a company — even before there is a requisition.</p>}
-        </section>
+        </section>)}
 
-        {/* ---- 2 · PIPELINE ---- */}
-        <section id="pipeline" className="card anchor">
-          <div className="sectionhead">
-            <div>
-              <h2>Pipeline</h2>
-              <p className="sub">New → Contacting → Booked → Shortlisting → Referred → Closed. Click a card to open its detail, contacts, follow-ups and shortlist.</p>
-            </div>
-            <button className="btn" onClick={() => setReqForm({ source: "Facebook", status: "New", priority: "Medium", headcount: 1, receivedDate: new Date().toISOString().slice(0, 10) })}>+ New requisition</button>
-          </div>
+        {/* ---- PIPELINE (screenshot: toolbar + board/list + empty state) ---- */}
+        {tab === "requisitions" && (
+        <div id="pipeline" className="anchor">
           <div className="toolbar">
-            <input placeholder="Search company, role or location…" value={reqSearch} onChange={(e) => setReqSearch(e.target.value)} />
+            <div className="viewtoggle">
+              <button className={viewMode === "pipeline" ? "active" : ""} onClick={() => setViewMode("pipeline")}>Pipeline</button>
+              <button className={viewMode === "list" ? "active" : ""} onClick={() => setViewMode("list")}>List</button>
+            </div>
+            <input placeholder="Search company, role, skill…" value={reqSearch} onChange={(e) => setReqSearch(e.target.value)} />
             <select value={source} onChange={(e) => setSource(e.target.value)}><option value="">All sources</option>{SOURCES.map((s) => <option key={s}>{s}</option>)}</select>
           </div>
-          <div className="board">
+          <div className={viewMode === "pipeline" ? "board" : "board hidden"}>
             {STAGES.map((stage) => (
               <div className="col" key={stage}>
                 <h4>{stage} · {filteredReqs.filter((r) => r.status === stage).length}</h4>
@@ -342,10 +333,27 @@ export default function Dashboard() {
               </div>
             ))}
           </div>
-          {filteredReqs.length === 0 && <p className="empty">No requisitions yet — add your first one from Facebook, WhatsApp, Instagram or LinkedIn.</p>}
-        </section>
+          {viewMode === "list" && filteredReqs.length > 0 && (
+            <div className="listview">
+              {filteredReqs.map((r) => (
+                <div className="listrow" key={r._id} onClick={() => openDetail(r)}>
+                  <div><b>{r.company} — {r.role}</b><div className="meta">{r.source} · {r.headcount} opening{r.headcount > 1 ? "s" : ""} · Received {fmtDate(r.receivedDate)}</div></div>
+                  <span className="pill">{r.status}</span>
+                </div>
+              ))}
+            </div>
+          )}
+          {filteredReqs.length === 0 && (
+            <div className="emptycard">
+              <h3>No requisitions yet</h3>
+              <p>Add your first one — where did it come from, who&apos;s the contact, what role do they need filled?</p>
+              <button className="btn" onClick={() => setReqForm({ source: "Facebook", status: "New", priority: "Medium", headcount: 1, receivedDate: new Date().toISOString().slice(0, 10) })}>+ Add requisition</button>
+            </div>
+          )}
+        </div>)}
 
-        {/* ---- 3 · CANDIDATES ---- */}
+        {/* ---- CANDIDATES ---- */}
+        {tab === "requisitions" && (
         <section id="candidates" className="card anchor">
           <div className="sectionhead">
             <div>
@@ -377,9 +385,7 @@ export default function Dashboard() {
             </table>
           </div>
           {filteredCands.length === 0 && <p className="empty">No candidates yet.</p>}
-        </section>
-      </main>
-
+        </section>)}
       {/* Requisition form */}
       {reqForm && (
         <div className="modal-back" onClick={() => setReqForm(null)}>
