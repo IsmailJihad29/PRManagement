@@ -1,0 +1,10 @@
+# Netlify deployment for the Next.js App Router project.
+# Requires the Next.js Runtime: Netlify auto-detects Next.js when this
+# file is present, or install it from Site settings -> Integrations.
+# Set MONGODB_URI in Site settings -> Environment variables.
+[build]
+  command = "npm run build"
+  publish = ".next"
+
+[[plugins]]
+  package = "@netlify/plugin-nextjs"
