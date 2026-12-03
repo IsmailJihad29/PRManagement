@@ -8,7 +8,14 @@ const SOURCES = ["Facebook", "WhatsApp", "Instagram", "LinkedIn", "Other"];
 const CONN_STATUSES = ["To Find", "To Contact", "Connecting", "Connected", "Active Partner", "Dormant"];
 const CAND_STATUSES = ["Shortlisted", "Sent as Referral", "Placed", "Rejected"];
 
-type View = "dashboard" | "pipeline" | "people" | "candidates";
+// v3 flow, shown as 5 numbered steps at the top of the page.
+const FLOW = [
+  { n: 1, title: "Collect requisition", text: "From Facebook, WhatsApp, Instagram & LinkedIn", target: "pipeline" },
+  { n: 2, title: "Find who to contact", text: "Who is the right person at that company?", target: "people" },
+  { n: 3, title: "Establish connection", text: "Reach out and build the relationship", target: "people" },
+  { n: 4, title: "Follow up & book", text: "Email, WhatsApp & calls until it is booked", target: "followups" },
+  { n: 5, title: "Shortlist & refer", text: "Send the best candidates as referrals", target: "candidates" },
+];
 
 function fmtDate(d?: string) {
   if (!d) return "—";
@@ -22,6 +29,9 @@ function waLink(v?: string) {
 function asList(v: string) {
   return v.split(",").map((s) => s.trim()).filter(Boolean);
 }
+function statusClass(s: string) {
+  return "pill " + s.toLowerCase().replace(/[^a-z]+/g, "-");
+}
 
 async function api<T>(url: string, init?: RequestInit): Promise<T> {
   const r = await fetch(url, { ...init, headers: { "Content-Type": "application/json", ...(init?.headers || {}) } });
@@ -31,7 +41,6 @@ async function api<T>(url: string, init?: RequestInit): Promise<T> {
 }
 
 export default function Dashboard() {
-  const [view, setView] = useState<View>("dashboard");
   const [configured, setConfigured] = useState<boolean | null>(null);
   const [setupMsg, setSetupMsg] = useState("");
   const [error, setError] = useState("");
@@ -40,7 +49,9 @@ export default function Dashboard() {
   const [people, setPeople] = useState<PersonDTO[]>([]);
   const [candidates, setCandidates] = useState<CandidateDTO[]>([]);
   const [due, setDue] = useState<TouchpointDTO[]>([]);
-  const [search, setSearch] = useState("");
+  const [reqSearch, setReqSearch] = useState("");
+  const [peopleSearch, setPeopleSearch] = useState("");
+  const [candSearch, setCandSearch] = useState("");
   const [source, setSource] = useState("");
   const [personStatus, setPersonStatus] = useState("");
   const [personCompany, setPersonCompany] = useState("");
@@ -96,26 +107,32 @@ export default function Dashboard() {
 
   const filteredReqs = useMemo(() => reqs.filter((r) => {
     if (source && r.source !== source) return false;
-    if (search && !`${r.company} ${r.role} ${r.location || ""}`.toLowerCase().includes(search.toLowerCase())) return false;
+    if (reqSearch && !`${r.company} ${r.role} ${r.location || ""}`.toLowerCase().includes(reqSearch.toLowerCase())) return false;
     return true;
-  }), [reqs, source, search]);
+  }), [reqs, source, reqSearch]);
 
   const filteredPeople = useMemo(() => people.filter((p) => {
     if (personStatus && p.connectionStatus !== personStatus) return false;
     if (personCompany && p.company !== personCompany) return false;
     if (showToEstablish && !["To Find", "To Contact", "Connecting"].includes(p.connectionStatus)) return false;
-    if (search && !`${p.name} ${p.company} ${p.role || ""} ${p.email || ""}`.toLowerCase().includes(search.toLowerCase())) return false;
+    if (peopleSearch && !`${p.name} ${p.company} ${p.role || ""} ${p.email || ""}`.toLowerCase().includes(peopleSearch.toLowerCase())) return false;
     return true;
-  }), [people, personStatus, personCompany, showToEstablish, search]);
+  }), [people, personStatus, personCompany, showToEstablish, peopleSearch]);
 
   const filteredCands = useMemo(() => candidates.filter((c) => {
     if (candStatus && c.status !== candStatus) return false;
-    if (search && !`${c.name} ${c.role || ""} ${c.email || ""}`.toLowerCase().includes(search.toLowerCase())) return false;
+    if (candSearch && !`${c.name} ${c.role || ""} ${c.email || ""}`.toLowerCase().includes(candSearch.toLowerCase())) return false;
     return true;
-  }), [candidates, candStatus, search]);
+  }), [candidates, candStatus, candSearch]);
 
   const companies = useMemo(() => [...new Set(people.map((p) => p.company))].sort(), [people]);
   const reqById = useMemo(() => Object.fromEntries(reqs.map((r) => [r._id, r])), [reqs]);
+  const toEstablish = useMemo(() => people.filter((p) => ["To Find", "To Contact", "Connecting"].includes(p.connectionStatus)), [people]);
+  const statusCounts = useMemo(() => {
+    const m: Record<string, number> = {};
+    for (const p of people) m[p.connectionStatus] = (m[p.connectionStatus] || 0) + 1;
+    return m;
+  }, [people]);
 
   async function saveReq(e: React.FormEvent) {
     e.preventDefault();
@@ -157,33 +174,49 @@ export default function Dashboard() {
     await api(`/api/${kind}/${id}`, { method: "DELETE" });
     load(); if (kind === "requisitions") setDetail(null);
   }
+  function scrollTo(id: string) {
+    document.getElementById(id)?.scrollIntoView({ behavior: "smooth" });
+  }
 
   return (
     <div className="shell">
       <aside className="sidebar">
         <div className="brand">PR Partner<small>Relation Management</small></div>
         <nav className="nav">
-          <button className={view === "dashboard" ? "active" : ""} onClick={() => setView("dashboard")}>Dashboard</button>
-          <button className={view === "pipeline" ? "active" : ""} onClick={() => setView("pipeline")}>Pipeline</button>
-          <button className={view === "people" ? "active" : ""} onClick={() => setView("people")}>People &amp; Connections</button>
-          <button className={view === "candidates" ? "active" : ""} onClick={() => setView("candidates")}>Candidates</button>
-          <div className="hint">Flow</div>
-          <div style={{ fontSize: 12, color: "#94a3b8", padding: "0 12px", lineHeight: 1.7 }}>
-            Collect requisition → Find who to contact → Establish connection → Follow up &amp; book → Shortlist &amp; refer
+          <button onClick={() => scrollTo("people")}>People &amp; Connections</button>
+          <button onClick={() => scrollTo("pipeline")}>Pipeline</button>
+          <button onClick={() => scrollTo("candidates")}>Candidates</button>
+          <div className="hint">How it works</div>
+          <div style={{ fontSize: 12, color: "#94a3b8", padding: "0 12px", lineHeight: 1.9 }}>
+            1 · Collect requisition<br />2 · Find who to contact<br />3 · Establish connection<br />4 · Follow up &amp; book<br />5 · Shortlist &amp; refer
           </div>
+          <div className="hint">Quick add</div>
+          <button className="btn" onClick={() => setPersonForm({ connectionStatus: "To Find" })}>+ Add person</button>
+          <button className="btn secondary" style={{ marginTop: 8 }} onClick={() => setReqForm({ source: "Facebook", status: "New", priority: "Medium", headcount: 1, receivedDate: new Date().toISOString().slice(0, 10) })}>+ New requisition</button>
         </nav>
       </aside>
 
       <main className="main">
+        {/* ---- v3 header: title + 5-step flow ---- */}
         <div className="topbar">
           <div>
-            <h1>{view === "dashboard" ? "Dashboard" : view === "pipeline" ? "Pipeline" : view === "people" ? "People & Connections" : "Candidates"}</h1>
+            <h1>PR Partner Relation Management</h1>
             <p>Requisitions from Facebook, WhatsApp, Instagram and LinkedIn — and the people you need to connect with at each company.</p>
           </div>
           <div style={{ display: "flex", gap: 8 }}>
             <button className="btn secondary" onClick={() => setPersonForm({ connectionStatus: "To Find" })}>+ Add person</button>
             <button className="btn" onClick={() => setReqForm({ source: "Facebook", status: "New", priority: "Medium", headcount: 1, receivedDate: new Date().toISOString().slice(0, 10) })}>+ New requisition</button>
           </div>
+        </div>
+
+        <div className="flow">
+          {FLOW.map((s) => (
+            <button key={s.n} className="step" onClick={() => scrollTo(s.target)}>
+              <span className="stepnum">{s.n}</span>
+              <b>{s.title}</b>
+              <span>{s.text}</span>
+            </button>
+          ))}
         </div>
 
         {configured === false && (
@@ -195,134 +228,156 @@ export default function Dashboard() {
         )}
         {error && <div className="setup"><p>{error}</p></div>}
 
-        {view === "dashboard" && stats && (
-          <>
-            <div className="stats">
-              <div className="stat"><div className="n">{stats.totalRequisitions}</div><div className="l">Total requisitions</div></div>
-              <div className="stat"><div className="n">{stats.booked}</div><div className="l">Booked</div></div>
-              <div className="stat"><div className="n">{stats.inFollowUp}</div><div className="l">In follow-up</div></div>
-              <div className="stat"><div className="n">{stats.referred}</div><div className="l">Referred</div></div>
-              <div className="stat"><div className="n">{stats.activePartners}</div><div className="l">Active partners</div></div>
-              <div className="stat warn"><div className="n">{stats.followUpsDue}</div><div className="l">Follow-ups due · {stats.followUpsOverdue} overdue</div></div>
-              <div className="stat"><div className="n">{stats.totalPeople}</div><div className="l">People / contacts</div></div>
-              <div className="stat"><div className="n">{stats.placed}</div><div className="l">Candidates placed</div></div>
+        {stats && (
+          <div className="stats">
+            <div className="stat"><div className="n">{stats.totalRequisitions}</div><div className="l">Total requisitions</div></div>
+            <div className="stat"><div className="n">{stats.booked}</div><div className="l">Booked</div></div>
+            <div className="stat"><div className="n">{stats.inFollowUp}</div><div className="l">In follow-up</div></div>
+            <div className="stat"><div className="n">{stats.referred}</div><div className="l">Referred</div></div>
+            <div className="stat"><div className="n">{stats.activePartners}</div><div className="l">Active partners</div></div>
+            <div className="stat warn"><div className="n">{stats.followUpsDue}</div><div className="l">Follow-ups due · {stats.followUpsOverdue} overdue</div></div>
+            <div className="stat"><div className="n">{stats.totalPeople}</div><div className="l">People / contacts</div></div>
+            <div className="stat"><div className="n">{stats.placed}</div><div className="l">Candidates placed</div></div>
+          </div>
+        )}
+
+        <div id="followups" className="anchor" />
+        {due.length > 0 && (
+          <div className="due">
+            <h3>Follow-ups due</h3>
+            <ul>
+              {due.slice(0, 8).map((t) => (
+                <li key={t._id}>{t.type} — {reqById[t.requisitionId] ? `${reqById[t.requisitionId].company} · ${reqById[t.requisitionId].role}` : "Requisition"} — next follow-up {fmtDate(t.nextFollowUpDate)} {t.notes ? `· ${t.notes}` : ""}</li>
+              ))}
+            </ul>
+          </div>
+        )}
+
+        {/* ---- 1 · PEOPLE & CONNECTIONS FIRST (v3) ---- */}
+        <section id="people" className="card anchor">
+          <div className="sectionhead">
+            <div>
+              <h2>People &amp; Connections</h2>
+              <p className="sub">Every contact person across all companies — find them, connect with them, keep the relationship warm.</p>
             </div>
-            {due.length > 0 && (
-              <div className="due">
-                <h3>Follow-ups due</h3>
-                <ul>
-                  {due.slice(0, 8).map((t) => (
-                    <li key={t._id}>{t.type} — {reqById[t.requisitionId] ? `${reqById[t.requisitionId].company} · ${reqById[t.requisitionId].role}` : "Requisition"} — next follow-up {fmtDate(t.nextFollowUpDate)} {t.notes ? `· ${t.notes}` : ""}</li>
-                  ))}
-                </ul>
+            <button className="btn" onClick={() => setPersonForm({ connectionStatus: "To Find" })}>+ Add person</button>
+          </div>
+
+          {toEstablish.length > 0 && (
+            <div className="callout">
+              <b>Still to establish: {toEstablish.length} {toEstablish.length === 1 ? "person" : "people"}</b>
+              <span> — {toEstablish.slice(0, 4).map((p) => p.name).join(", ")}{toEstablish.length > 4 ? ` and ${toEstablish.length - 4} more` : ""}. Find them, then reach out.</span>
+              <button className="linkbtn" onClick={() => { setShowToEstablish(true); setPersonStatus(""); }}>Show only these →</button>
+            </div>
+          )}
+
+          <div className="chips">
+            <button className={personStatus === "" && !showToEstablish ? "chip active" : "chip"} onClick={() => { setPersonStatus(""); setShowToEstablish(false); }}>All · {people.length}</button>
+            {CONN_STATUSES.map((s) => (
+              <button key={s} className={personStatus === s ? "chip active" : "chip"} onClick={() => { setPersonStatus(s); setShowToEstablish(false); }}>{s} · {statusCounts[s] || 0}</button>
+            ))}
+            <button className={showToEstablish ? "chip active warn" : "chip warn"} onClick={() => { setShowToEstablish(!showToEstablish); setPersonStatus(""); }}>Still to establish</button>
+          </div>
+
+          <div className="toolbar">
+            <input placeholder="Search name, company, role or email…" value={peopleSearch} onChange={(e) => setPeopleSearch(e.target.value)} />
+            <select value={personCompany} onChange={(e) => setPersonCompany(e.target.value)}><option value="">All companies</option>{companies.map((c) => <option key={c}>{c}</option>)}</select>
+          </div>
+
+          <div className="peoplegrid">
+            {filteredPeople.map((p) => (
+              <div className="personcard" key={p._id}>
+                <div className="personhead">
+                  <div>
+                    <b>{p.name}</b>
+                    <div className="meta">{p.role || "—"} · {p.company}</div>
+                  </div>
+                  <span className={statusClass(p.connectionStatus)}>{p.connectionStatus}</span>
+                </div>
+                <div className="contactbtns">
+                  {p.email && <a className="cbtn" href={`mailto:${p.email}`}>Email</a>}
+                  {p.phone && <a className="cbtn" href={`tel:${p.phone}`}>Call</a>}
+                  {p.whatsapp && <a className="cbtn" href={waLink(p.whatsapp)} target="_blank" rel="noreferrer">WhatsApp</a>}
+                  {p.linkedin && <a className="cbtn" href={p.linkedin.startsWith("http") ? p.linkedin : `https://${p.linkedin}`} target="_blank" rel="noreferrer">LinkedIn</a>}
+                  {!p.email && !p.phone && !p.whatsapp && !p.linkedin && <span className="meta">No contact details yet</span>}
+                </div>
+                {p.notes && <p className="pnotes">{p.notes}</p>}
+                <div className="meta">
+                  {p.requisitionId && reqById[p.requisitionId] ? `Linked: ${reqById[p.requisitionId].company} · ${reqById[p.requisitionId].role}` : "Not linked to a requisition yet"}
+                </div>
+                <div className="personactions">
+                  <button className="linkbtn" onClick={() => setPersonForm(p)}>Edit</button>
+                  <button className="linkbtn" onClick={() => remove("people", p._id)}>Delete</button>
+                </div>
               </div>
-            )}
-            <div className="card">
-              <h2>Still to establish</h2>
-              <p className="sub">People whose connection is not established yet — find them, then reach out.</p>
-              {people.filter((p) => ["To Find", "To Contact", "Connecting"].includes(p.connectionStatus)).slice(0, 6).map((p) => (
-                <div key={p._id} style={{ display: "flex", justifyContent: "space-between", gap: 10, padding: "8px 0", borderBottom: "1px solid var(--line)" }}>
-                  <span><b>{p.name}</b> · {p.role || "—"} · {p.company} <span className="pill">{p.connectionStatus}</span></span>
-                  <span>{p.email && <a className="linkbtn" href={`mailto:${p.email}`}>Email</a>} {p.whatsapp && <a className="linkbtn" href={waLink(p.whatsapp)} target="_blank" rel="noreferrer">WhatsApp</a>}</span>
-                </div>
-              ))}
-              {people.filter((p) => ["To Find", "To Contact", "Connecting"].includes(p.connectionStatus)).length === 0 && <p className="empty">No pending connections. Add a person to get started.</p>}
-            </div>
-          </>
-        )}
-
-        {(view === "dashboard" || view === "pipeline") && (
-          <div className="card">
-            <h2>Pipeline</h2>
-            <p className="sub">New → Contacting → Booked → Shortlisting → Referred → Closed. Click a card to open its detail, contacts, follow-ups and shortlist.</p>
-            <div className="toolbar">
-              <input placeholder="Search company, role or location…" value={search} onChange={(e) => setSearch(e.target.value)} />
-              <select value={source} onChange={(e) => setSource(e.target.value)}><option value="">All sources</option>{SOURCES.map((s) => <option key={s}>{s}</option>)}</select>
-            </div>
-            <div className="board">
-              {STAGES.map((stage) => (
-                <div className="col" key={stage}>
-                  <h4>{stage} · {filteredReqs.filter((r) => r.status === stage).length}</h4>
-                  {filteredReqs.filter((r) => r.status === stage).map((r) => (
-                    <div className="req" key={r._id} onClick={() => openDetail(r)}>
-                      <b>{r.company}</b><span className={`pill ${r.priority === "High" ? "high" : r.priority === "Low" ? "low" : "medium"}`}>{r.priority}</span>
-                      <div className="meta">{r.role} · {r.source} · {r.headcount} opening{r.headcount > 1 ? "s" : ""}</div>
-                      <div className="meta">{r.location || ""} · Received {fmtDate(r.receivedDate)}</div>
-                    </div>
-                  ))}
-                </div>
-              ))}
-            </div>
-            {filteredReqs.length === 0 && <p className="empty">No requisitions yet — add your first one from Facebook, WhatsApp, Instagram or LinkedIn.</p>}
+            ))}
           </div>
-        )}
+          {filteredPeople.length === 0 && <p className="empty">No people match. Add a contact person for a company — even before there is a requisition.</p>}
+        </section>
 
-        {view === "people" && (
-          <div className="card">
-            <h2>People &amp; Connections directory</h2>
-            <p className="sub">Every contact person across all companies, with connection status and one-tap reach-out.</p>
-            <div className="toolbar">
-              <input placeholder="Search name, company, role or email…" value={search} onChange={(e) => setSearch(e.target.value)} />
-              <select value={personStatus} onChange={(e) => setPersonStatus(e.target.value)}><option value="">All statuses</option>{CONN_STATUSES.map((s) => <option key={s}>{s}</option>)}</select>
-              <select value={personCompany} onChange={(e) => setPersonCompany(e.target.value)}><option value="">All companies</option>{companies.map((c) => <option key={c}>{c}</option>)}</select>
-              <button className="btn secondary small" onClick={() => setShowToEstablish(!showToEstablish)}>{showToEstablish ? "Show all" : "Still to establish"}</button>
+        {/* ---- 2 · PIPELINE ---- */}
+        <section id="pipeline" className="card anchor">
+          <div className="sectionhead">
+            <div>
+              <h2>Pipeline</h2>
+              <p className="sub">New → Contacting → Booked → Shortlisting → Referred → Closed. Click a card to open its detail, contacts, follow-ups and shortlist.</p>
             </div>
-            <div style={{ overflowX: "auto" }}>
-              <table>
-                <thead><tr><th>Name</th><th>Role / Company</th><th>Contact</th><th>Status</th><th>Linked requisition</th><th></th></tr></thead>
-                <tbody>
-                  {filteredPeople.map((p) => (
-                    <tr key={p._id}>
-                      <td><b>{p.name}</b>{p.notes && <div style={{ fontSize: 12, color: "var(--muted)" }}>{p.notes}</div>}</td>
-                      <td>{p.role || "—"}<br />{p.company}</td>
-                      <td>
-                        {p.email && <><a href={`mailto:${p.email}`}>{p.email}</a><br /></>}
-                        {p.phone && <><a href={`tel:${p.phone}`}>{p.phone}</a><br /></>}
-                        {p.whatsapp && <><a href={waLink(p.whatsapp)} target="_blank" rel="noreferrer">WhatsApp</a><br /></>}
-                        {p.linkedin && <><a href={p.linkedin.startsWith("http") ? p.linkedin : `https://${p.linkedin}`} target="_blank" rel="noreferrer">LinkedIn</a></>}
-                      </td>
-                      <td><span className="pill">{p.connectionStatus}</span></td>
-                      <td>{p.requisitionId && reqById[p.requisitionId] ? `${reqById[p.requisitionId].company} · ${reqById[p.requisitionId].role}` : "—"}</td>
-                      <td><button className="linkbtn" onClick={() => setPersonForm(p)}>Edit</button> <button className="linkbtn" onClick={() => remove("people", p._id)}>Delete</button></td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-            {filteredPeople.length === 0 && <p className="empty">No people match. Add a contact person for a company.</p>}
+            <button className="btn" onClick={() => setReqForm({ source: "Facebook", status: "New", priority: "Medium", headcount: 1, receivedDate: new Date().toISOString().slice(0, 10) })}>+ New requisition</button>
           </div>
-        )}
+          <div className="toolbar">
+            <input placeholder="Search company, role or location…" value={reqSearch} onChange={(e) => setReqSearch(e.target.value)} />
+            <select value={source} onChange={(e) => setSource(e.target.value)}><option value="">All sources</option>{SOURCES.map((s) => <option key={s}>{s}</option>)}</select>
+          </div>
+          <div className="board">
+            {STAGES.map((stage) => (
+              <div className="col" key={stage}>
+                <h4>{stage} · {filteredReqs.filter((r) => r.status === stage).length}</h4>
+                {filteredReqs.filter((r) => r.status === stage).map((r) => (
+                  <div className="req" key={r._id} onClick={() => openDetail(r)}>
+                    <b>{r.company}</b><span className={`pill ${r.priority === "High" ? "high" : r.priority === "Low" ? "low" : "medium"}`}>{r.priority}</span>
+                    <div className="meta">{r.role} · {r.source} · {r.headcount} opening{r.headcount > 1 ? "s" : ""}</div>
+                    <div className="meta">{r.location || ""} · Received {fmtDate(r.receivedDate)}</div>
+                  </div>
+                ))}
+              </div>
+            ))}
+          </div>
+          {filteredReqs.length === 0 && <p className="empty">No requisitions yet — add your first one from Facebook, WhatsApp, Instagram or LinkedIn.</p>}
+        </section>
 
-        {view === "candidates" && (
-          <div className="card">
-            <h2>Candidates</h2>
-            <p className="sub">Shortlist candidates for a requisition and track them to referral and placement.</p>
-            <div className="toolbar">
-              <input placeholder="Search name, role or email…" value={search} onChange={(e) => setSearch(e.target.value)} />
-              <select value={candStatus} onChange={(e) => setCandStatus(e.target.value)}><option value="">All statuses</option>{CAND_STATUSES.map((s) => <option key={s}>{s}</option>)}</select>
-              <button className="btn small" onClick={() => setCandForm({ status: "Shortlisted" })}>+ Add candidate</button>
+        {/* ---- 3 · CANDIDATES ---- */}
+        <section id="candidates" className="card anchor">
+          <div className="sectionhead">
+            <div>
+              <h2>Candidates</h2>
+              <p className="sub">Shortlist candidates for a requisition and track them to referral and placement.</p>
             </div>
-            <div style={{ overflowX: "auto" }}>
-              <table>
-                <thead><tr><th>Name</th><th>Role / Skills</th><th>Experience</th><th>Contact</th><th>Status</th><th>Requisition</th><th></th></tr></thead>
-                <tbody>
-                  {filteredCands.map((c) => (
-                    <tr key={c._id}>
-                      <td><b>{c.name}</b></td>
-                      <td>{c.role || "—"}<br />{(c.skills || []).map((s) => <span className="tag" key={s}>{s}</span>)}</td>
-                      <td>{c.experienceYears != null ? `${c.experienceYears} yrs` : "—"}</td>
-                      <td>{c.email && <><a href={`mailto:${c.email}`}>{c.email}</a><br /></>}{c.phone && <a href={`tel:${c.phone}`}>{c.phone}</a>}{c.resumeLink && <><br /><a href={c.resumeLink} target="_blank" rel="noreferrer">Resume / LinkedIn</a></>}</td>
-                      <td><span className="pill">{c.status}</span></td>
-                      <td>{c.requisitionId && reqById[c.requisitionId] ? `${reqById[c.requisitionId].company} · ${reqById[c.requisitionId].role}` : "—"}</td>
-                      <td><button className="linkbtn" onClick={() => setCandForm({ ...c, skillsText: (c.skills || []).join(", ") })}>Edit</button> <button className="linkbtn" onClick={() => remove("candidates", c._id)}>Delete</button></td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-            {filteredCands.length === 0 && <p className="empty">No candidates yet.</p>}
+            <button className="btn" onClick={() => setCandForm({ status: "Shortlisted" })}>+ Add candidate</button>
           </div>
-        )}
+          <div className="toolbar">
+            <input placeholder="Search name, role or email…" value={candSearch} onChange={(e) => setCandSearch(e.target.value)} />
+            <select value={candStatus} onChange={(e) => setCandStatus(e.target.value)}><option value="">All statuses</option>{CAND_STATUSES.map((s) => <option key={s}>{s}</option>)}</select>
+          </div>
+          <div style={{ overflowX: "auto" }}>
+            <table>
+              <thead><tr><th>Name</th><th>Role / Skills</th><th>Experience</th><th>Contact</th><th>Status</th><th>Requisition</th><th></th></tr></thead>
+              <tbody>
+                {filteredCands.map((c) => (
+                  <tr key={c._id}>
+                    <td><b>{c.name}</b></td>
+                    <td>{c.role || "—"}<br />{(c.skills || []).map((s) => <span className="tag" key={s}>{s}</span>)}</td>
+                    <td>{c.experienceYears != null ? `${c.experienceYears} yrs` : "—"}</td>
+                    <td>{c.email && <><a href={`mailto:${c.email}`}>{c.email}</a><br /></>}{c.phone && <a href={`tel:${c.phone}`}>{c.phone}</a>}{c.resumeLink && <><br /><a href={c.resumeLink} target="_blank" rel="noreferrer">Resume / LinkedIn</a></>}</td>
+                    <td><span className="pill">{c.status}</span></td>
+                    <td>{c.requisitionId && reqById[c.requisitionId] ? `${reqById[c.requisitionId].company} · ${reqById[c.requisitionId].role}` : "—"}</td>
+                    <td><button className="linkbtn" onClick={() => setCandForm({ ...c, skillsText: (c.skills || []).join(", ") })}>Edit</button> <button className="linkbtn" onClick={() => remove("candidates", c._id)}>Delete</button></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          {filteredCands.length === 0 && <p className="empty">No candidates yet.</p>}
+        </section>
       </main>
 
       {/* Requisition form */}
@@ -422,8 +477,11 @@ export default function Dashboard() {
             {detailPeople.length === 0 && <p style={{ color: "var(--muted)" }}>No contact person yet — add one and link it to this requisition.</p>}
             {detailPeople.map((p) => (
               <div key={p._id} style={{ padding: "8px 0", borderBottom: "1px solid var(--line)" }}>
-                <b>{p.name}</b> · {p.role || ""} · <span className="pill">{p.connectionStatus}</span><br />
+                <b>{p.name}</b> · {p.role || ""} · <span className={statusClass(p.connectionStatus)}>{p.connectionStatus}</span><br />
                 {p.email && <a href={`mailto:${p.email}`}>{p.email}</a>} {p.whatsapp && <a href={waLink(p.whatsapp)} target="_blank" rel="noreferrer">WhatsApp</a>} {p.phone && <a href={`tel:${p.phone}`}>{p.phone}</a>}
+                {p.linkedin && <> · <a href={p.linkedin.startsWith("http") ? p.linkedin : `https://${p.linkedin}`} target="_blank" rel="noreferrer">LinkedIn</a></>}
+                {p.notes && <div style={{ fontSize: 13, color: "var(--muted)" }}>{p.notes}</div>}
+                <div style={{ fontSize: 13, color: "var(--muted)" }}>Touch history: {detailTouch.filter((t) => t.personId === p._id).length} follow-up(s) with this person</div>
               </div>
             ))}
             <button className="btn secondary small" style={{ marginTop: 10 }} onClick={() => setPersonForm({ company: detail.company, requisitionId: detail._id, connectionStatus: "To Contact" })}>+ Add contact for this company</button>

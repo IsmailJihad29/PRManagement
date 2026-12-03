@@ -10,9 +10,7 @@ candidates → send them as referrals to (mostly tech) companies.
 
 ## What it includes
 
-- **Dashboard:** total requisitions, booked, in follow-up, referred, active
-  partners, follow-ups due / overdue, people and candidates placed, plus a
-  “still to establish” list and a follow-ups-due strip.
+- **Dashboard:** one page, in this order — the 5-step flow (collect requisition → find who to contact → establish connection → follow up & book → shortlist & refer), stats, follow-ups-due strip, **People & Connections first**, then the Pipeline, then Candidates. This matches the PR Partner tracker v3 look.
 - **Pipeline:** New → Contacting → Booked → Shortlisting → Referred → Closed,
   with source filter (Facebook / WhatsApp / Instagram / LinkedIn / Other)
   and search.
