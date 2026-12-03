@@ -10,16 +10,8 @@ const CAND_STATUSES = ["Shortlisted", "Sent as Referral", "Placed", "Rejected"];
 const TOUCH_TYPES = ["Email", "WhatsApp", "Phone Call", "Meeting"];
 const REPLY_STATUSES = ["Waiting for reply", "Replied", "No reply yet"];
 
-// 5-step flow, shown as pills at the top of the page (screenshot).
-const FLOW = [
-  { n: 1, title: "Collect requisition", target: "requisitions" },
-  { n: 2, title: "Find who to contact", target: "people" },
-  { n: 3, title: "Establish connection", target: "people" },
-  { n: 4, title: "Follow up & book", target: "requisitions" },
-  { n: 5, title: "Shortlist & refer", target: "candidates" },
-];
-
 // 6-step guided flow for ONE requisition — the answer to "what happens next?"
+// (shown in the requisition detail modal, not on the page itself)
 const FLOW_STEPS = [
   { n: 1, title: "Collect requisition", hint: "Company, role and source are saved." },
   { n: 2, title: "Find who to contact", hint: "Add the contact person at this company." },
@@ -55,6 +47,16 @@ function asList(v: string) {
 }
 function statusClass(s: string) {
   return "pill " + s.toLowerCase().replace(/[^a-z]+/g, "-");
+}
+// Stage category pill: New blue, Contacting amber, Booked/Shortlisting/
+// Referred emerald, Closed gray.
+function stagePillClass(s: string) {
+  const m: Record<string, string> = { New: "stage-new", Contacting: "stage-contacting", Booked: "stage-booked", Shortlisting: "stage-shortlisting", Referred: "stage-referred", Closed: "stage-closed" };
+  return "pill " + (m[s] || "");
+}
+function stageColor(s: string) {
+  const m: Record<string, string> = { New: "#2563EB", Contacting: "#B45309", Booked: "#059669", Shortlisting: "#059669", Referred: "#059669", Closed: "#6B7280" };
+  return m[s] || "#6B7280";
 }
 function normSkill(s: string) {
   return s.trim().toLowerCase();
@@ -116,7 +118,7 @@ export default function Dashboard() {
   const [candStatus, setCandStatus] = useState("");
   const [nav, setNav] = useState("dashboard");
   const [viewMode, setViewMode] = useState<"table" | "pipeline" | "list">("table");
-  const [stageFilter, setStageFilter] = useState<string>("All");
+  const [stageFilter, setStageFilter] = useState<string>("New");
   const [companySearch, setCompanySearch] = useState("");
 
   const [reqForm, setReqForm] = useState<Partial<RequisitionDTO> & { skillsText?: string; tagsText?: string } | null>(null);
@@ -276,6 +278,15 @@ export default function Dashboard() {
 
   const filteredReqs = useMemo(() => searchedReqs.filter((r) => stageFilter === "All" || r.status === stageFilter), [searchedReqs, stageFilter]);
 
+  // Dashboard "Recently added": the 5 newest requisitions, newest first.
+  const recentReqs = useMemo(() => {
+    const q = reqSearch.trim().toLowerCase();
+    return [...reqs]
+      .sort((a, b) => new Date(b.createdAt || b.updatedAt || 0).getTime() - new Date(a.createdAt || a.updatedAt || 0).getTime())
+      .filter((r) => !q || `${r.company} ${r.role}`.toLowerCase().includes(q))
+      .slice(0, 5);
+  }, [reqs, reqSearch]);
+
   const filteredPeople = useMemo(() => people.filter((p) => {
     if (personStatus && p.connectionStatus !== personStatus) return false;
     if (personCompany && p.company !== personCompany) return false;
@@ -377,10 +388,6 @@ export default function Dashboard() {
   function scrollTo(id: string) {
     document.getElementById(id)?.scrollIntoView({ behavior: "smooth" });
   }
-  function goTo(target: string) {
-    setNav(target);
-    scrollTo(target);
-  }
 
   function parseCSV(text: string): Record<string, string>[] {
     const splitLine = (line: string) => {
@@ -446,7 +453,7 @@ export default function Dashboard() {
             { id: "companies", label: "Companies" },
             { id: "reports", label: "Reports" },
           ].map((n) => (
-            <button key={n.id} className={nav === n.id ? "navitem active" : "navitem"} onClick={() => { setNav(n.id); scrollTo(n.id); }}>
+            <button key={n.id} className={nav === n.id ? "navitem active" : "navitem"} onClick={() => { setNav(n.id); window.scrollTo({ top: 0 }); }}>
               {n.label}
               {n.id === "today" && (today.overdue.length + today.dueToday.length > 0) && <span className="navcount">{today.overdue.length + today.dueToday.length}</span>}
               {n.id === "requisitions" && needsContact.length > 0 && <span className="navcount">{needsContact.length}</span>}
@@ -461,7 +468,13 @@ export default function Dashboard() {
       </aside>
 
       <div className="main">
-      <div className="page" id="dashboard">
+      <div className="page">
+      {loading ? (
+        <div className="loadingbox" role="status">Loading your requisitions…</div>
+      ) : (
+        <>
+      {nav === "dashboard" && (
+        <>
       <header className="dashhead">
         <div>
           <div className="kicker">PR · Partner Relation Management</div>
@@ -473,15 +486,7 @@ export default function Dashboard() {
         </div>
       </header>
 
-      <div className="slimsteps">
-        {FLOW.map((s, i) => (
-          <span key={s.n} className="slimstep" onClick={() => goTo(s.target)}>
-            <span className="stepnum">{s.n}</span>{s.title}{i < FLOW.length - 1 && <span className="slimarrow">→</span>}
-          </span>
-        ))}
-      </div>
-
-      {!loading && needsContact.length > 0 && (
+      {needsContact.length > 0 && (
         <div className="needscontact" role="alert">
           <div className="needscontact-main">
             <span className="needscontact-badge">!</span>
@@ -498,10 +503,6 @@ export default function Dashboard() {
         </div>
       )}
 
-      {loading ? (
-        <div className="loadingbox" role="status">Loading your requisitions…</div>
-      ) : (
-        <>
       <div className="stagecards four">
         {["New", "Contacting", "Booked", "Referred"].map((stage) => (
           <div className="stagecard" key={stage}>
@@ -521,8 +522,37 @@ export default function Dashboard() {
       )}
       {error && <div className="setup"><p>{error}</p></div>}
 
-      {/* ---- TODAY — what to do (always visible on the main tab) ---- */}
-      {(
+      {/* ---- RECENTLY ADDED — the 5 newest requisitions ---- */}
+      <section className="card">
+        <div className="sectionhead">
+          <div>
+            <h2>Recently added</h2>
+            <p className="sub">The newest requisitions — click one to see its status and next step.</p>
+          </div>
+          <button className="linkbtn" onClick={() => setNav("requisitions")}>View all requisitions →</button>
+        </div>
+        {recentReqs.length === 0 && <p className="empty">No requisitions yet — add your first one.</p>}
+        <div className="recentlist">
+          {recentReqs.map((r) => {
+            const f = reqFlow(r);
+            return (
+              <div className="recentrow" key={r._id} onClick={() => openDetail(r)}>
+                <div>
+                  <b>{r.company}</b>
+                  <div className="meta">{r.role} · {r.source} · Received {fmtDate(r.receivedDate)}</div>
+                </div>
+                <span className={stagePillClass(r.status)}>{r.status}</span>
+                <div className="recentnext">Step {f.current + 1} of 6 · {f.allDone ? "Done — referral sent" : f.next.label}</div>
+              </div>
+            );
+          })}
+        </div>
+      </section>
+        </>
+      )}
+
+      {/* ---- TODAY — its own view ---- */}
+      {nav === "today" && (
         <section className="card anchor" id="today">
           <div className="sectionhead">
             <div>
@@ -612,8 +642,8 @@ export default function Dashboard() {
         </section>
       )}
 
-      {/* ---- REPORTS ---- */}
-      {(
+      {/* ---- REPORTS — its own view ---- */}
+      {nav === "reports" && (
         <section className="card anchor" id="reports">
           <div className="sectionhead">
             <div>
@@ -658,7 +688,7 @@ export default function Dashboard() {
                   {Object.entries(report.byStage).map(([k, v]) => (
                     <div key={k} className="barrow">
                       <span className="barlabel">{k}</span>
-                      <div className="bar"><div className="barfill" style={{ width: `${(v / reportMax) * 100}%` }} /></div>
+                      <div className="bar"><div className="barfill" style={{ width: `${(v / reportMax) * 100}%`, background: stageColor(k) }} /></div>
                       <b>{v}</b>
                     </div>
                   ))}
@@ -697,8 +727,8 @@ export default function Dashboard() {
         </section>
       )}
 
-      {/* ---- COMPANIES / PARTNER PROFILES ---- */}
-      {(
+      {/* ---- COMPANIES / PARTNER PROFILES — its own view ---- */}
+      {nav === "companies" && (
         <section className="card anchor" id="companies">
           <div className="sectionhead">
             <div>
@@ -726,8 +756,8 @@ export default function Dashboard() {
         </section>
       )}
 
-      {/* ---- PEOPLE & CONNECTIONS (tab) ---- */}
-      {(
+      {/* ---- PEOPLE & CONNECTIONS — its own view ---- */}
+      {nav === "people" && (
       <section id="people" className="card anchor">
         <div className="sectionhead">
           <div>
@@ -796,12 +826,17 @@ export default function Dashboard() {
         {filteredPeople.length === 0 && <p className="empty">No people match. Add a contact person for a company — even before there is a requisition.</p>}
       </section>)}
 
-      {/* ---- REQUISITIONS — dashboard style: stage tabs + table (default) / cards / list ---- */}
-      {(
+      {/* ---- REQUISITIONS — its own view, New first ---- */}
+      {nav === "requisitions" && (
       <section id="requisitions" className="anchor">
+        <div className="viewhead">
+          <h1>Requisitions</h1>
+          <button className="btn" onClick={() => setReqForm({ source: "Facebook", status: "New", priority: "Medium", headcount: 1, receivedDate: new Date().toISOString().slice(0, 10) })}>+ New requisition</button>
+        </div>
         <div className="stagetabs" role="tablist" aria-label="Filter requisitions by stage">
           {["All", ...STAGES].map((s) => (
             <button key={s} className={stageFilter === s ? "stagetab active" : "stagetab"} onClick={() => setStageFilter(s)}>
+              {s !== "All" && <span className="dot" style={{ background: stageColor(s) }} />}
               {s}<span className="count">{stageCounts[s] ?? 0}</span>
             </button>
           ))}
@@ -834,7 +869,7 @@ export default function Dashboard() {
                           <><span className="nocontact">— No contact yet</span><br /><button className="linkbtn" onClick={(e) => { e.stopPropagation(); openAddContact(r); }}>+ Add contact person</button></>
                         )}
                       </td>
-                      <td><span className="pill">{r.status}</span></td>
+                      <td><span className={stagePillClass(r.status)}>{r.status}</span></td>
                       <td><div className="nextcell">Step {f.current + 1} of 6 · {FLOW_STEPS[f.current].title}</div><div className="meta">{f.allDone ? "Done — referral sent" : f.next.label}</div><div className="meta">{daysAgo(r.stageUpdatedAt || r.updatedAt)} day(s) in {r.status}{r.deadline ? ` · due ${fmtDate(r.deadline)}` : ""}</div></td>
                       <td className="rowactions">
                         {f.next.act === "person" && !f.allDone && <button className="btn small" onClick={(e) => { e.stopPropagation(); openAddContact(r); }}>+ Add contact person</button>}
@@ -888,7 +923,7 @@ export default function Dashboard() {
               return (
                 <div className="listrow" key={r._id} onClick={() => openDetail(r)}>
                   <div><b>{r.company} — {r.role}</b><div className="meta">{r.source} · {r.headcount} opening{r.headcount > 1 ? "s" : ""} · Received {fmtDate(r.receivedDate)} · Step {f.current + 1} of 6 — {f.allDone ? "Done" : f.next.label}</div></div>
-                  <span className="pill">{r.status}</span>
+                  <span className={stagePillClass(r.status)}>{r.status}</span>
                 </div>
               );
             })}
@@ -896,7 +931,7 @@ export default function Dashboard() {
         )}
         {filteredReqs.length === 0 && (
           <div className="emptycard">
-            {stageFilter === "All" && !reqSearch && !source ? (
+            {reqs.length === 0 ? (
               <>
                 <h3>No requisitions yet</h3>
                 <p>Add your first one — where did it come from, who&apos;s the contact, what role do they need filled?</p>
@@ -913,8 +948,8 @@ export default function Dashboard() {
         )}
       </section>)}
 
-      {/* ---- CANDIDATES ---- */}
-      {(
+      {/* ---- CANDIDATES — its own view ---- */}
+      {nav === "candidates" && (
       <section id="candidates" className="card anchor">
         <div className="sectionhead">
           <div>
@@ -937,7 +972,7 @@ export default function Dashboard() {
                   <td>{c.role || "—"}<br />{(c.skills || []).map((s) => <span className="tag" key={s}>{s}</span>)}</td>
                   <td>{c.experienceYears != null ? `${c.experienceYears} yrs` : "—"}</td>
                   <td>{c.email && <><a href={`mailto:${c.email}`}>{c.email}</a><br /></>}{c.phone && <a href={`tel:${c.phone}`}>{c.phone}</a>}{c.resumeLink && <><br /><a href={c.resumeLink} target="_blank" rel="noreferrer">Resume / LinkedIn</a></>}</td>
-                  <td><span className="pill">{c.status}</span></td>
+                  <td><span className={statusClass(c.status)}>{c.status}</span></td>
                   <td>{c.requisitionId && reqById[c.requisitionId] ? `${reqById[c.requisitionId].company} · ${reqById[c.requisitionId].role}` : "—"}</td>
                   <td><button className="linkbtn" onClick={() => setCandForm({ ...c, skillsText: (c.skills || []).join(", ") })}>Edit</button> <button className="linkbtn" onClick={() => remove("candidates", c._id)}>Delete</button></td>
                 </tr>
