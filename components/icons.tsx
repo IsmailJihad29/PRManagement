@@ -7,7 +7,7 @@ export type IconName =
   | "flag" | "calendar" | "clock" | "person" | "tag" | "currency"
   | "note" | "phone" | "whatsapp" | "mail" | "linkedin" | "search"
   | "check" | "chat" | "video" | "arrow" | "x" | "plus" | "star"
-  | "alert";
+  | "alert" | "grid" | "chart";
 
 const PATHS: Record<IconName, React.ReactNode> = {
   building: (<><path d="M3 21h18" /><path d="M5 21V7l7-4 7 4v14" /><path d="M9 21v-4h6v4" /><path d="M9 10h.01M15 10h.01M9 13.5h.01M15 13.5h.01" /></>),
@@ -36,6 +36,8 @@ const PATHS: Record<IconName, React.ReactNode> = {
   plus: (<><line x1="12" y1="5" x2="12" y2="19" /><line x1="5" y1="12" x2="19" y2="12" /></>),
   star: (<polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2" />),
   alert: (<><circle cx="12" cy="12" r="9" /><line x1="12" y1="8" x2="12" y2="12" /><line x1="12" y1="16" x2="12.01" y2="16" /></>),
+  grid: (<><rect x="3" y="3" width="7" height="7" rx="1" /><rect x="14" y="3" width="7" height="7" rx="1" /><rect x="14" y="14" width="7" height="7" rx="1" /><rect x="3" y="14" width="7" height="7" rx="1" /></>),
+  chart: (<><line x1="12" y1="20" x2="12" y2="10" /><line x1="18" y1="20" x2="18" y2="4" /><line x1="6" y1="20" x2="6" y2="16" /></>),
 };
 
 export function Icon({ name, size = 18 }: { name: IconName; size?: number }) {

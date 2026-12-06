@@ -57,8 +57,8 @@ function stagePillClass(s: string) {
   return "pill " + (m[s] || "");
 }
 function stageColor(s: string) {
-  const m: Record<string, string> = { New: "#7C3AED", Contacting: "#B45309", Booked: "#059669", Shortlisting: "#059669", Referred: "#059669", Closed: "#6B7280" };
-  return m[s] || "#6B7280";
+  const m: Record<string, string> = { New: "#A78BFA", Contacting: "#F59E0B", Booked: "#34D399", Shortlisting: "#34D399", Referred: "#34D399", Closed: "#9CA3AF" };
+  return m[s] || "#9CA3AF";
 }
 // Company names match case-insensitively, ignoring extra spaces —
 // "BJIT", "bjit" and " BJIT " are the same company. Same rule the
@@ -447,8 +447,11 @@ export default function Dashboard() {
     load();
   }
 
-  const reportMax = report ? Math.max(1, ...Object.values(report.bySource), ...Object.values(report.byStage)) : 1;
-  const monthMax = report ? Math.max(1, ...report.monthly.map((m) => m.requisitions)) : 1;
+  const reportMax = report ? Math.max(1, ...Object.values(report.bySource || {}), ...Object.values(report.byStage || {})) : 1;
+  const monthMax = report ? Math.max(1, ...(report.monthly || []).map((m) => m.requisitions)) : 1;
+  // Conversion numbers are always present from the API, but guard anyway —
+  // a missing value must never render as NaN in a bar width.
+  const conv = report?.conversion || { newCount: 0, booked: 0, referred: 0, placed: 0, newToBookedPct: 0, bookedToReferredPct: 0, referredToPlacedPct: 0 };
 
   return (
     <div className="shell">
@@ -462,16 +465,16 @@ export default function Dashboard() {
         </div>
         <nav className="sidenav">
           {[
-            { id: "dashboard", label: "Dashboard" },
-            { id: "today", label: "Today" },
-            { id: "requisitions", label: "Requisitions" },
-            { id: "people", label: "People" },
-            { id: "candidates", label: "Candidates" },
-            { id: "companies", label: "Companies" },
-            { id: "reports", label: "Reports" },
+            { id: "dashboard", label: "Dashboard", icon: "grid" as const },
+            { id: "today", label: "Today", icon: "calendar" as const },
+            { id: "requisitions", label: "Requisitions", icon: "briefcase" as const },
+            { id: "people", label: "People", icon: "users" as const },
+            { id: "candidates", label: "Candidates", icon: "person" as const },
+            { id: "companies", label: "Companies", icon: "building" as const },
+            { id: "reports", label: "Reports", icon: "chart" as const },
           ].map((n) => (
             <button key={n.id} className={nav === n.id ? "navitem active" : "navitem"} onClick={() => { setNav(n.id); window.scrollTo({ top: 0 }); }}>
-              {n.label}
+              <span className="navlabel"><Icon name={n.icon} size={16} />{n.label}</span>
               {n.id === "today" && (today.overdue.length + today.dueToday.length > 0) && <span className="navcount">{today.overdue.length + today.dueToday.length}</span>}
               {n.id === "requisitions" && needsContact.length > 0 && <span className="navcount">{needsContact.length}</span>}
             </button>
@@ -638,7 +641,7 @@ export default function Dashboard() {
           {today.openTasks.length === 0 && !taskForm && <p className="meta">No open to-dos. Add one above.</p>}
           {today.openTasks.map((t) => (
             <div key={t._id} className="taskrow">
-              <input type="checkbox" checked={t.done} onChange={() => toggleTask(t)} />
+              <input type="checkbox" checked={t.done} onChange={() => toggleTask(t)} aria-label={`Mark done: ${t.title}`} />
               <span className={t.done ? "taskdone" : ""}><b>{t.title}</b></span>
               <span className={`pill ${t.priority === "High" ? "high" : t.priority === "Low" ? "low" : "medium"}`}>{t.priority}</span>
               <span className="meta">{t.dueDate ? `Due ${fmtDate(t.dueDate)}` : "No due date"}</span>
@@ -649,7 +652,7 @@ export default function Dashboard() {
           ))}
           {tasks.filter((t) => t.done).slice(0, 5).map((t) => (
             <div key={t._id} className="taskrow done">
-              <input type="checkbox" checked onChange={() => toggleTask(t)} />
+              <input type="checkbox" checked onChange={() => toggleTask(t)} aria-label={`Reopen: ${t.title}`} />
               <span className="taskdone">{t.title}</span>
               <span className="meta">Done</span>
             </div>
@@ -679,10 +682,10 @@ export default function Dashboard() {
               <h3>Conversion — New → Booked → Referred → Placed</h3>
               <div className="funnel">
                 {[
-                  { label: "New requisitions", n: report.conversion.newCount, pct: 100 },
-                  { label: "Booked", n: report.conversion.booked, pct: report.conversion.newToBookedPct },
-                  { label: "Referred", n: report.conversion.referred, pct: report.conversion.bookedToReferredPct },
-                  { label: "Placed", n: report.conversion.placed, pct: report.conversion.referredToPlacedPct },
+                  { label: "New requisitions", n: conv.newCount, pct: 100 },
+                  { label: "Booked", n: conv.booked, pct: conv.newToBookedPct || 0 },
+                  { label: "Referred", n: conv.referred, pct: conv.bookedToReferredPct || 0 },
+                  { label: "Placed", n: conv.placed, pct: conv.referredToPlacedPct || 0 },
                 ].map((s) => (
                   <div key={s.label} className="funnelrow">
                     <span className="funnellabel">{s.label} · {s.n}</span>
@@ -695,7 +698,7 @@ export default function Dashboard() {
               <div className="reportgrid">
                 <div>
                   <h3>Requisitions by source</h3>
-                  {Object.entries(report.bySource).map(([k, v]) => (
+                  {Object.entries(report.bySource || {}).map(([k, v]) => (
                     <div key={k} className="barrow">
                       <span className="barlabel">{k}</span>
                       <div className="bar"><div className="barfill" style={{ width: `${(v / reportMax) * 100}%` }} /></div>
@@ -703,7 +706,7 @@ export default function Dashboard() {
                     </div>
                   ))}
                   <h3 style={{ marginTop: 20 }}>Requisitions by stage</h3>
-                  {Object.entries(report.byStage).map(([k, v]) => (
+                  {Object.entries(report.byStage || {}).map(([k, v]) => (
                     <div key={k} className="barrow">
                       <span className="barlabel">{k}</span>
                       <div className="bar"><div className="barfill" style={{ width: `${(v / reportMax) * 100}%`, background: stageColor(k) }} /></div>
@@ -713,7 +716,7 @@ export default function Dashboard() {
                 </div>
                 <div>
                   <h3>Last 6 months</h3>
-                  {report.monthly.map((m) => (
+                  {(report.monthly || []).map((m) => (
                     <div key={m.month} className="barrow">
                       <span className="barlabel">{m.month}</span>
                       <div className="bar"><div className="barfill" style={{ width: `${(m.requisitions / monthMax) * 100}%` }} /></div>
@@ -721,11 +724,11 @@ export default function Dashboard() {
                     </div>
                   ))}
                   <h3 style={{ marginTop: 20 }}>Placements by company</h3>
-                  {report.placementsByCompany.length === 0 && <p className="meta">No placements yet.</p>}
+                  {(report.placementsByCompany || []).length === 0 && <p className="meta">No placements yet.</p>}
                   <table>
                     <thead><tr><th>Company</th><th>Requisitions</th><th>Referred</th><th>Placed</th></tr></thead>
                     <tbody>
-                      {report.placementsByCompany.map((c) => (
+                      {(report.placementsByCompany || []).map((c) => (
                         <tr key={c.company}><td><b>{c.company}</b></td><td>{c.requisitions}</td><td>{c.referred}</td><td>{c.placed}</td></tr>
                       ))}
                     </tbody>
@@ -765,7 +768,7 @@ export default function Dashboard() {
                   <span className={statusClass(c.partnerStatus === "Active Partner" ? "Active Partner" : "Dormant")}>{c.partnerStatus}</span>
                 </div>
                 <div className="meta">{c.requisitions} requisition(s) · {c.people} contact(s) · {c.placed} placed</div>
-                <div className="meta">Contacts: {c.contacts.slice(0, 3).map((p) => p.name).join(", ")}{c.contacts.length > 3 ? ` +${c.contacts.length - 3} more` : ""}</div>
+                <div className="meta">Contacts: {(c.contacts || []).slice(0, 3).map((p) => p.name).join(", ")}{(c.contacts || []).length > 3 ? ` +${(c.contacts || []).length - 3} more` : ""}</div>
                 <button className="linkbtn">Open profile →</button>
               </div>
             ))}
@@ -883,8 +886,8 @@ export default function Dashboard() {
                         <div className="cellcompany">
                           <span className="cellavatar">{initials(r.company)}</span>
                           <div className="cellmain">
-                            <b>{r.company}</b>
-                            <div className="meta">{r.role} · {r.source}{r.location ? ` · ${r.location}` : ""} · {r.headcount} opening{r.headcount > 1 ? "s" : ""}</div>
+                            <b title={r.company}>{r.company}</b>
+                            <div className="meta" title={`${r.role} · ${r.source}${r.location ? ` · ${r.location}` : ""}`}>{r.role} · {r.source}{r.location ? ` · ${r.location}` : ""} · {r.headcount ?? 1} opening{(r.headcount ?? 1) > 1 ? "s" : ""}</div>
                           </div>
                         </div>
                       </td>
@@ -893,8 +896,8 @@ export default function Dashboard() {
                           <div className="cellcompany">
                             <span className="cellavatar round">{initials(contact.name)}</span>
                             <div className="cellmain">
-                              <b>{contact.name}</b>
-                              <div className="meta">{contact.role || contact.connectionStatus}</div>
+                              <b title={contact.name}>{contact.name}</b>
+                              <div className="meta" title={contact.role || contact.connectionStatus}>{contact.role || contact.connectionStatus}</div>
                             </div>
                           </div>
                         ) : (
@@ -904,7 +907,7 @@ export default function Dashboard() {
                       <td><span className={stagePillClass(r.status)}><span className="dot" style={{ background: stageColor(r.status) }} />{r.status}</span></td>
                       <td>
                         <div className="nextsteplabel">Step {f.current + 1} of 6</div>
-                        <div className="nextcell">{f.allDone ? "Done — referral sent" : f.next.label}</div>
+                        <div className="nextcell" title={f.allDone ? "Done — referral sent" : f.next.label}>{f.allDone ? "Done — referral sent" : f.next.label}</div>
                         <div className="meta">{daysAgo(r.stageUpdatedAt || r.updatedAt)} day(s) in {r.status}{r.deadline ? ` · due ${fmtDate(r.deadline)}` : ""}</div>
                       </td>
                       <td className="rowactions">
@@ -929,7 +932,7 @@ export default function Dashboard() {
                 return (
                   <div className="req" key={r._id} onClick={() => openDetail(r)}>
                     <b>{r.company}</b><span className={`pill ${r.priority === "High" ? "high" : r.priority === "Low" ? "low" : "medium"}`}>{r.priority}</span>
-                    <div className="meta">{r.role} · {r.source} · {r.headcount} opening{r.headcount > 1 ? "s" : ""}</div>
+                    <div className="meta">{r.role} · {r.source} · {r.headcount ?? 1} opening{(r.headcount ?? 1) > 1 ? "s" : ""}</div>
                     <div className="meta">{r.location || ""} · Received {fmtDate(r.receivedDate)}</div>
                     <div className="meta">Step {f.current + 1} of 6 · {FLOW_STEPS[f.current].title}</div>
                     <div className="meta">{daysAgo(r.stageUpdatedAt || r.updatedAt)} day(s) in {r.status}{r.assignedTo ? ` · ${r.assignedTo}` : ""}{r.deadline ? ` · due ${fmtDate(r.deadline)}` : ""}</div>
@@ -959,7 +962,7 @@ export default function Dashboard() {
               const f = reqFlow(r);
               return (
                 <div className="listrow" key={r._id} onClick={() => openDetail(r)}>
-                  <div><b>{r.company} — {r.role}</b><div className="meta">{r.source} · {r.headcount} opening{r.headcount > 1 ? "s" : ""} · Received {fmtDate(r.receivedDate)} · Step {f.current + 1} of 6 — {f.allDone ? "Done" : f.next.label}</div></div>
+                  <div><b>{r.company} — {r.role}</b><div className="meta">{r.source} · {r.headcount ?? 1} opening{(r.headcount ?? 1) > 1 ? "s" : ""} · Received {fmtDate(r.receivedDate)} · Step {f.current + 1} of 6 — {f.allDone ? "Done" : f.next.label}</div></div>
                   <span className={stagePillClass(r.status)}>{r.status}</span>
                 </div>
               );
@@ -1025,10 +1028,10 @@ export default function Dashboard() {
       {/* Requisition form */}
       {reqForm && (
         <div className="modal-back" onClick={() => setReqForm(null)}>
-          <div className="modal" onClick={(e) => e.stopPropagation()}>
+          <div className="modal form-modal" onClick={(e) => e.stopPropagation()}>
             <h2>{reqForm._id ? "Edit requisition" : "New requisition"}</h2>
             <p className="meta">Step 1 of 6 — collect the requisition. After saving, the dashboard will tell you the next step: find who to contact at this company.</p>
-            <form onSubmit={saveReq}>
+            <form id="req-form" onSubmit={saveReq}>
               <div className="grid2">
                 <div><label>Company *</label><input required value={reqForm.company || ""} onChange={(e) => setReqForm({ ...reqForm, company: e.target.value })} /></div>
                 <div><label>Role / Title *</label><input required value={reqForm.role || ""} onChange={(e) => setReqForm({ ...reqForm, role: e.target.value })} /></div>
@@ -1046,8 +1049,8 @@ export default function Dashboard() {
               <label>Skills (comma separated)</label><input value={reqForm.skillsText ?? (reqForm.skills || []).join(", ")} onChange={(e) => setReqForm({ ...reqForm, skillsText: e.target.value })} placeholder="React, Node.js, TypeScript" />
               <label>Tags (comma separated)</label><input value={reqForm.tagsText ?? (reqForm.tags || []).join(", ")} onChange={(e) => setReqForm({ ...reqForm, tagsText: e.target.value })} placeholder="urgent, tech, remote" />
               <label>Notes</label><textarea rows={3} value={reqForm.notes || ""} onChange={(e) => setReqForm({ ...reqForm, notes: e.target.value })} />
-              <div className="actions"><button type="button" className="btn secondary" onClick={() => setReqForm(null)}>Cancel</button><button className="btn" type="submit">Save requisition</button></div>
             </form>
+            <div className="actions"><button type="button" className="btn secondary" onClick={() => setReqForm(null)}>Cancel</button><button className="btn" type="submit" form="req-form">Save requisition</button></div>
           </div>
         </div>
       )}
@@ -1055,9 +1058,9 @@ export default function Dashboard() {
       {/* Person form */}
       {personForm && (
         <div className="modal-back" onClick={() => setPersonForm(null)}>
-          <div className="modal" onClick={(e) => e.stopPropagation()}>
+          <div className="modal form-modal" onClick={(e) => e.stopPropagation()}>
             <h2>{personForm._id ? "Edit person" : "Add person / contact"}</h2>
-            <form onSubmit={savePerson}>
+            <form id="person-form" onSubmit={savePerson}>
               <div className="grid2">
                 <div><label>Name *</label><input required value={personForm.name || ""} onChange={(e) => setPersonForm({ ...personForm, name: e.target.value })} /></div>
                 <div><label>Role</label><input value={personForm.role || ""} onChange={(e) => setPersonForm({ ...personForm, role: e.target.value })} placeholder="HR Manager, CTO…" /></div>
@@ -1074,8 +1077,8 @@ export default function Dashboard() {
                 {reqs.map((r) => <option key={r._id} value={r._id}>{r.company} · {r.role}</option>)}
               </select>
               <label>Notes</label><textarea rows={3} value={personForm.notes || ""} onChange={(e) => setPersonForm({ ...personForm, notes: e.target.value })} placeholder="How you found them, who introduced you…" />
-              <div className="actions"><button type="button" className="btn secondary" onClick={() => setPersonForm(null)}>Cancel</button><button className="btn" type="submit">Save person</button></div>
             </form>
+            <div className="actions"><button type="button" className="btn secondary" onClick={() => setPersonForm(null)}>Cancel</button><button className="btn" type="submit" form="person-form">Save person</button></div>
           </div>
         </div>
       )}
@@ -1083,9 +1086,9 @@ export default function Dashboard() {
       {/* Candidate form */}
       {candForm && (
         <div className="modal-back" onClick={() => setCandForm(null)}>
-          <div className="modal" onClick={(e) => e.stopPropagation()}>
+          <div className="modal form-modal" onClick={(e) => e.stopPropagation()}>
             <h2>{candForm._id ? "Edit candidate" : "Add candidate"}</h2>
-            <form onSubmit={saveCand}>
+            <form id="cand-form" onSubmit={saveCand}>
               <div className="grid2">
                 <div><label>Name *</label><input required value={candForm.name || ""} onChange={(e) => setCandForm({ ...candForm, name: e.target.value })} /></div>
                 <div><label>Role / Skills title</label><input value={candForm.role || ""} onChange={(e) => setCandForm({ ...candForm, role: e.target.value })} /></div>
@@ -1102,8 +1105,8 @@ export default function Dashboard() {
                 <option value="">None yet</option>
                 {reqs.map((r) => <option key={r._id} value={r._id}>{r.company} · {r.role}</option>)}
               </select>
-              <div className="actions"><button type="button" className="btn secondary" onClick={() => setCandForm(null)}>Cancel</button><button className="btn" type="submit">Save candidate</button></div>
             </form>
+            <div className="actions"><button type="button" className="btn secondary" onClick={() => setCandForm(null)}>Cancel</button><button className="btn" type="submit" form="cand-form">Save candidate</button></div>
           </div>
         </div>
       )}
@@ -1111,10 +1114,10 @@ export default function Dashboard() {
       {/* Communication note form (add / edit) */}
       {tpForm && (
         <div className="modal-back" onClick={() => setTpForm(null)}>
-          <div className="modal" onClick={(e) => e.stopPropagation()}>
+          <div className="modal form-modal" onClick={(e) => e.stopPropagation()}>
             <h2>{tpForm._id ? "Edit communication note" : "Log a conversation"}</h2>
             <p className="meta">Who did you talk to, what did they say, what happens next? This becomes the conversation timeline for the person and the requisition.</p>
-            <form onSubmit={saveTouchpoint}>
+            <form id="touch-form" onSubmit={saveTouchpoint}>
               <div className="grid2">
                 <div><label>Type</label><select value={tpForm.type} onChange={(e) => setTpForm({ ...tpForm, type: e.target.value })}>{TOUCH_TYPES.map((t) => <option key={t}>{t}</option>)}</select></div>
                 <div><label>Date</label><input type="date" value={tpForm.date} onChange={(e) => setTpForm({ ...tpForm, date: e.target.value })} /></div>
@@ -1126,8 +1129,8 @@ export default function Dashboard() {
               <label>Summary — what was the conversation about?</label><textarea rows={2} value={tpForm.notes} onChange={(e) => setTpForm({ ...tpForm, notes: e.target.value })} placeholder="e.g. Discussed the React role, they need 2 developers by next month…" />
               <label>What did they say / promise?</label><textarea rows={2} value={tpForm.outcome} onChange={(e) => setTpForm({ ...tpForm, outcome: e.target.value })} placeholder="e.g. Will share the JD on WhatsApp tomorrow" />
               <label>Next step</label><input value={tpForm.nextStep} onChange={(e) => setTpForm({ ...tpForm, nextStep: e.target.value })} placeholder="e.g. Send 3 CVs by Thursday" />
-              <div className="actions"><button type="button" className="btn secondary" onClick={() => setTpForm(null)}>Cancel</button><button className="btn" type="submit">Save note</button></div>
             </form>
+            <div className="actions"><button type="button" className="btn secondary" onClick={() => setTpForm(null)}>Cancel</button><button className="btn" type="submit" form="touch-form">Save note</button></div>
           </div>
         </div>
       )}
@@ -1223,15 +1226,15 @@ export default function Dashboard() {
               {companyDetail.latestActivity ? ` · Last activity ${fmtDate(companyDetail.latestActivity)}` : ""}
             </p>
             <h3>Requisitions</h3>
-            {companyDetail.requisitionList.length === 0 && <p className="meta">No requisitions for this company yet.</p>}
-            {companyDetail.requisitionList.map((r) => (
+            {(companyDetail.requisitionList || []).length === 0 && <p className="meta">No requisitions for this company yet.</p>}
+            {(companyDetail.requisitionList || []).map((r) => (
               <div key={r._id} className="listrow" style={{ marginBottom: 8, cursor: "pointer" }} onClick={() => { setCompanyDetail(null); openDetail(r); }}>
                 <div><b>{r.role}</b><div className="meta">{r.source} · Step {reqFlow(r).current + 1} of 6 · {reqFlow(r).allDone ? "Done" : reqFlow(r).next.label}</div></div>
                 <span className="pill">{r.status}</span>
               </div>
             ))}
             <h3 style={{ marginTop: 18 }}>Contacts</h3>
-            {companyDetail.contacts.map((p) => (
+            {(companyDetail.contacts || []).map((p) => (
               <div key={p._id} style={{ padding: "8px 0", borderBottom: "1px solid var(--line)" }}>
                 <b>{p.name}</b> · {p.role || ""} · <span className={statusClass(p.connectionStatus)}>{p.connectionStatus}</span>
                 {p.email && <> · <a href={`mailto:${p.email}`}>{p.email}</a></>}

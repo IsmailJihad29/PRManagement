@@ -58,7 +58,7 @@ function priorityClass(p: string) {
   return "pill " + (p === "High" ? "high" : p === "Medium" ? "medium" : "low");
 }
 function priorityDot(p: string) {
-  return p === "High" ? "#B45309" : p === "Medium" ? "#7C3AED" : "#6B7280";
+  return p === "High" ? "#F59E0B" : p === "Medium" ? "#A78BFA" : "#9CA3AF";
 }
 function statusPillClass(s: string) {
   return "pill " + s.toLowerCase().replace(/[^a-z]+/g, "-");
@@ -213,7 +213,7 @@ export default function RequisitionDetailView(props: DetailViewProps) {
         <div className="d-tile"><div className="d-tileicon"><Icon name="globe" /></div><div><span>Source</span><b>{item.source}</b></div></div>
         <div className="d-tile"><div className="d-tileicon"><Icon name="link" /></div><div><span>Source link</span>{item.sourceLink ? <a href={extLink(item.sourceLink)} target="_blank" rel="noreferrer">Open link →</a> : <b className="emptyval">—</b>}</div></div>
         <div className="d-tile"><div className="d-tileicon"><Icon name="pin" /></div><div><span>Location</span><b>{item.location || <span className="emptyval">—</span>}</b></div></div>
-        <div className="d-tile"><div className="d-tileicon"><Icon name="users" /></div><div><span>Openings</span><b>{item.headcount}</b></div></div>
+        <div className="d-tile"><div className="d-tileicon"><Icon name="users" /></div><div><span>Openings</span><b>{item.headcount ?? "—"}</b></div></div>
         <div className="d-tile"><div className="d-tileicon"><Icon name="flag" /></div><div><span>Priority</span><b><span className="d-pdot" style={{ background: priorityDot(item.priority) }} />{item.priority}</b></div></div>
         <div className="d-tile"><div className="d-tileicon"><Icon name="currency" /></div><div><span>Budget / Salary</span><b>{item.budget || <span className="emptyval">—</span>}</b></div></div>
         <div className="d-tile"><div className="d-tileicon"><Icon name="person" /></div><div><span>Assigned to</span><b>{item.assignedTo || <span className="emptyval">—</span>}</b></div></div>
