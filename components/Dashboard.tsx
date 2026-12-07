@@ -147,6 +147,26 @@ export default function Dashboard() {
   const [importPreview, setImportPreview] = useState<Record<string, string>[]>([]);
   const [importResult, setImportResult] = useState("");
 
+  // Single-modal policy: only ONE modal is ever open at a time. When a
+  // form opens from inside a detail modal, the detail it came from is
+  // remembered here so the form can return to it on save/cancel instead
+  // of stacking a second modal (and a second backdrop) on top of it.
+  type ReturnTarget = { kind: "detail"; req: RequisitionDTO } | { kind: "person"; person: PersonDTO };
+  const [returnTo, setReturnTo] = useState<ReturnTarget | null>(null);
+
+  // Close every modal. Every opener below goes through this first, so two
+  // modals — and two backdrops — can never be on screen at the same time.
+  const closeAllModals = useCallback(() => {
+    setReqForm(null);
+    setPersonForm(null);
+    setCandForm(null);
+    setTpForm(null);
+    setDetail(null);
+    setPersonDetail(null);
+    setCompanyDetail(null);
+    setImportOpen(false);
+  }, []);
+
   const load = useCallback(async () => {
     setError("");
     try {
@@ -189,6 +209,8 @@ export default function Dashboard() {
   useEffect(() => { load(); }, [load]);
 
   const openDetail = useCallback(async (req: RequisitionDTO) => {
+    closeAllModals();
+    setReturnTo(null);
     setDetail(req);
     // Clear the previous requisition's people/notes so the detail view
     // never briefly shows stale contact data while the new one loads.
@@ -204,13 +226,81 @@ export default function Dashboard() {
   }, []);
 
   const openPersonDetail = useCallback(async (p: PersonDTO) => {
+    closeAllModals();
+    setReturnTo(null);
     setPersonDetail(p);
     try {
       const j = await api<{ touchpoints: TouchpointDTO[]; requisitions: RequisitionDTO[]; companyRequisitions: RequisitionDTO[] }>(`/api/people/${p._id}`);
       setPersonDetailTouch(j.touchpoints || []);
       setPersonDetailReqs([...(j.requisitions || []), ...(j.companyRequisitions || [])].filter((r, i, a) => a.findIndex((x) => x._id === r._id) === i));
     } catch { /* person card still shows */ }
-  }, []);
+  }, [closeAllModals]);
+
+  // Snapshot the detail modal currently open (if any) as the place to
+  // return to, then close it. A form opened from inside a detail view
+  // therefore REPLACES that view instead of stacking on top of it.
+  function captureReturnTo() {
+    if (detail) setReturnTo({ kind: "detail", req: detail });
+    else if (personDetail) setReturnTo({ kind: "person", person: personDetail });
+    else setReturnTo(null);
+  }
+  // Form openers — every one closes any open modal first (single modal).
+  function openReqForm(v: Partial<RequisitionDTO> & { skillsText?: string; tagsText?: string }) {
+    captureReturnTo(); closeAllModals(); setReqForm(v);
+  }
+  function openPersonForm(v: Partial<PersonDTO>) {
+    captureReturnTo(); closeAllModals(); setPersonForm(v);
+  }
+  function openCandForm(v: Partial<CandidateDTO> & { skillsText?: string }) {
+    captureReturnTo(); closeAllModals(); setCandForm(v);
+  }
+  function openTpForm(v: TpForm) {
+    captureReturnTo(); closeAllModals(); setTpForm(v);
+  }
+  function openCompanyDetail(c: CompanyDTO) {
+    closeAllModals(); setReturnTo(null); setCompanyDetail(c);
+  }
+  function openImport() {
+    closeAllModals(); setReturnTo(null); setImportOpen(true); setImportPreview([]); setImportResult("");
+  }
+  // Close the open form modal and go back to the detail view it came
+  // from (if any). Used by every form's backdrop click, Cancel and Escape.
+  const closeTopModal = useCallback(() => {
+    closeAllModals();
+    if (returnTo) {
+      const rt = returnTo;
+      setReturnTo(null);
+      if (rt.kind === "detail") openDetail(rt.req);
+      else openPersonDetail(rt.person);
+    }
+  }, [returnTo, closeAllModals, openDetail, openPersonDetail]);
+  // After a form saves, return to the detail view it came from (if any),
+  // reloaded with fresh data so the new person/candidate/note shows up.
+  // mergedReq lets an edited requisition return with its new values.
+  function returnAfterSave(mergedReq?: RequisitionDTO) {
+    if (!returnTo) return;
+    const rt = returnTo;
+    setReturnTo(null);
+    if (rt.kind === "detail") openDetail(mergedReq ? { ...rt.req, ...mergedReq } : rt.req);
+    else openPersonDetail(rt.person);
+  }
+
+  // One modal at a time: Escape closes the open modal (returning to the
+  // detail it came from, if any), and the page behind a modal can't scroll.
+  // The scroll lock is always released when the last modal closes.
+  const anyModalOpen = !!(reqForm || personForm || candForm || tpForm || detail || personDetail || companyDetail || importOpen);
+  useEffect(() => {
+    if (!anyModalOpen) return;
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") closeTopModal(); };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [anyModalOpen, closeTopModal]);
+  useEffect(() => {
+    if (!anyModalOpen) return;
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => { document.body.style.overflow = prev; };
+  }, [anyModalOpen]);
 
   // ---- Step-by-step flow for one requisition ----
   const reqFlow = useCallback((req: RequisitionDTO) => {
@@ -240,16 +330,16 @@ export default function Dashboard() {
   function doNextStep(req: RequisitionDTO) {
     const f = reqFlow(req);
     if (f.allDone) return;
-    if (f.next.act === "person") setPersonForm({ company: req.company, requisitionId: req._id, connectionStatus: "To Contact" });
-    else if (f.next.act === "touch") setTpForm({ type: "WhatsApp", date: new Date().toISOString().slice(0, 10), notes: "", outcome: "", nextStep: "", replyStatus: "Waiting for reply", nextFollowUpDate: "", personId: f.contacts[0]?._id || "", requisitionId: req._id });
-    else if (f.next.act === "candidate") setCandForm({ status: "Shortlisted", requisitionId: req._id });
+    if (f.next.act === "person") openPersonForm({ company: req.company, requisitionId: req._id, connectionStatus: "To Contact" });
+    else if (f.next.act === "touch") openTpForm({ type: "WhatsApp", date: new Date().toISOString().slice(0, 10), notes: "", outcome: "", nextStep: "", replyStatus: "Waiting for reply", nextFollowUpDate: "", personId: f.contacts[0]?._id || "", requisitionId: req._id });
+    else if (f.next.act === "candidate") openCandForm({ status: "Shortlisted", requisitionId: req._id });
     else if (f.next.act === "refer") sendReferral(req);
   }
 
   async function sendReferral(req: RequisitionDTO) {
     const cand = candidates.find((c) => c.requisitionId === req._id && c.status === "Shortlisted")
       || candidates.find((c) => c.requisitionId === req._id);
-    if (!cand) { setCandForm({ status: "Shortlisted", requisitionId: req._id }); return; }
+    if (!cand) { openCandForm({ status: "Shortlisted", requisitionId: req._id }); return; }
     await api(`/api/candidates/${cand._id}`, { method: "PUT", body: JSON.stringify({ status: "Sent as Referral" }) });
     await moveStage(req, "Referred");
   }
@@ -334,7 +424,7 @@ export default function Dashboard() {
     return !people.some((p) => p.requisitionId === r._id || sameCompany(p.company, r.company));
   }), [reqs, people]);
   function openAddContact(req: RequisitionDTO) {
-    setPersonForm({ company: req.company, requisitionId: req._id, connectionStatus: "To Contact" });
+    openPersonForm({ company: req.company, requisitionId: req._id, connectionStatus: "To Contact" });
   }
   const statusCounts = useMemo(() => {
     const m: Record<string, number> = {};
@@ -360,14 +450,14 @@ export default function Dashboard() {
     delete (payload as Record<string, unknown>).tagsText;
     if (reqForm._id) await api(`/api/requisitions/${reqForm._id}`, { method: "PUT", body: JSON.stringify(payload) });
     else await api("/api/requisitions", { method: "POST", body: JSON.stringify(payload) });
-    setReqForm(null); load();
+    setReqForm(null); load(); returnAfterSave(payload as RequisitionDTO);
   }
   async function savePerson(e: React.FormEvent) {
     e.preventDefault();
     if (!personForm) return;
     if (personForm._id) await api(`/api/people/${personForm._id}`, { method: "PUT", body: JSON.stringify(personForm) });
     else await api("/api/people", { method: "POST", body: JSON.stringify(personForm) });
-    setPersonForm(null); load(); if (detail) openDetail(detail);
+    setPersonForm(null); load(); returnAfterSave();
   }
   async function saveCand(e: React.FormEvent) {
     e.preventDefault();
@@ -376,7 +466,7 @@ export default function Dashboard() {
     delete (payload as Record<string, unknown>).skillsText;
     if (candForm._id) await api(`/api/candidates/${candForm._id}`, { method: "PUT", body: JSON.stringify(payload) });
     else await api("/api/candidates", { method: "POST", body: JSON.stringify(payload) });
-    setCandForm(null); load(); if (detail) openDetail(detail);
+    setCandForm(null); load(); returnAfterSave();
   }
   async function saveTouchpoint(e: React.FormEvent) {
     e.preventDefault();
@@ -384,7 +474,7 @@ export default function Dashboard() {
     const payload = { ...tpForm, personId: tpForm.personId || undefined, requisitionId: tpForm.requisitionId || undefined, nextFollowUpDate: tpForm.nextFollowUpDate || undefined };
     if (tpForm._id) await api(`/api/touchpoints/${tpForm._id}`, { method: "PUT", body: JSON.stringify(payload) });
     else await api("/api/touchpoints", { method: "POST", body: JSON.stringify(payload) });
-    setTpForm(null); load(); if (detail) openDetail(detail); if (personDetail) openPersonDetail(personDetail);
+    setTpForm(null); load(); returnAfterSave();
   }
   async function saveTask(e: React.FormEvent) {
     e.preventDefault();
@@ -480,8 +570,8 @@ export default function Dashboard() {
             </button>
           ))}
         </nav>
-        <button className="btn" style={{ width: "100%" }} onClick={() => setReqForm({ source: "Facebook", status: "New", priority: "Medium", headcount: 1, receivedDate: new Date().toISOString().slice(0, 10) })}>+ New requisition</button>
-        <button className="btn secondary" style={{ width: "100%", marginTop: 8 }} onClick={() => { setImportOpen(true); setImportPreview([]); setImportResult(""); }}>Import CSV</button>
+        <button className="btn" style={{ width: "100%" }} onClick={() => openReqForm({ source: "Facebook", status: "New", priority: "Medium", headcount: 1, receivedDate: new Date().toISOString().slice(0, 10) })}>+ New requisition</button>
+        <button className="btn secondary" style={{ width: "100%", marginTop: 8 }} onClick={openImport}>Import CSV</button>
         <div className="sidefoot">
           <span>{reqs.length} requisitions · {people.length} people</span>
         </div>
@@ -503,7 +593,7 @@ export default function Dashboard() {
         </div>
         <div className="headsearch">
           <input placeholder="Search company, role, skill…" value={reqSearch} onChange={(e) => setReqSearch(e.target.value)} />
-          <button className="btn" onClick={() => setReqForm({ source: "Facebook", status: "New", priority: "Medium", headcount: 1, receivedDate: new Date().toISOString().slice(0, 10) })}>+ New requisition</button>
+          <button className="btn" onClick={() => openReqForm({ source: "Facebook", status: "New", priority: "Medium", headcount: 1, receivedDate: new Date().toISOString().slice(0, 10) })}>+ New requisition</button>
         </div>
       </header>
 
@@ -762,7 +852,7 @@ export default function Dashboard() {
           </div>
           <div className="companygrid">
             {filteredCompanies.map((c) => (
-              <div key={c.company} className="companycard" onClick={() => setCompanyDetail(c)}>
+              <div key={c.company} className="companycard" onClick={() => openCompanyDetail(c)}>
                 <div className="personhead">
                   <b>{c.company}</b>
                   <span className={statusClass(c.partnerStatus === "Active Partner" ? "Active Partner" : "Dormant")}>{c.partnerStatus}</span>
@@ -785,7 +875,7 @@ export default function Dashboard() {
             <h2>People &amp; Connections</h2>
             <p className="sub">Every contact person across all companies — find them, connect with them, keep the relationship warm. Click a card to see their full conversation history.</p>
           </div>
-          <button className="btn" onClick={() => setPersonForm({ connectionStatus: "To Find" })}>+ Add person</button>
+          <button className="btn" onClick={() => openPersonForm({ connectionStatus: "To Find" })}>+ Add person</button>
         </div>
 
         {toEstablish.length > 0 && (
@@ -837,7 +927,7 @@ export default function Dashboard() {
                   {p.requisitionId && reqById[p.requisitionId] ? `Linked: ${reqById[p.requisitionId].company} · ${reqById[p.requisitionId].role}` : "Not linked to a requisition yet"}
                 </div>
                 <div className="personactions" onClick={(e) => e.stopPropagation()}>
-                  <button className="linkbtn" onClick={() => setPersonForm(p)}>Edit</button>
+                  <button className="linkbtn" onClick={() => openPersonForm(p)}>Edit</button>
                   <button className="linkbtn" onClick={() => remove("people", p._id)}>Delete</button>
                 </div>
               </div>
@@ -852,7 +942,7 @@ export default function Dashboard() {
       <section id="requisitions" className="anchor">
         <div className="viewhead">
           <h1>Requisitions</h1>
-          <button className="btn" onClick={() => setReqForm({ source: "Facebook", status: "New", priority: "Medium", headcount: 1, receivedDate: new Date().toISOString().slice(0, 10) })}>+ New requisition</button>
+          <button className="btn" onClick={() => openReqForm({ source: "Facebook", status: "New", priority: "Medium", headcount: 1, receivedDate: new Date().toISOString().slice(0, 10) })}>+ New requisition</button>
         </div>
         <div className="stagetabs" role="tablist" aria-label="Filter requisitions by stage">
           {["All", ...STAGES].map((s) => (
@@ -975,7 +1065,7 @@ export default function Dashboard() {
               <>
                 <h3>No requisitions yet</h3>
                 <p>Add your first one — where did it come from, who&apos;s the contact, what role do they need filled?</p>
-                <button className="btn" onClick={() => setReqForm({ source: "Facebook", status: "New", priority: "Medium", headcount: 1, receivedDate: new Date().toISOString().slice(0, 10) })}>+ Add requisition</button>
+                <button className="btn" onClick={() => openReqForm({ source: "Facebook", status: "New", priority: "Medium", headcount: 1, receivedDate: new Date().toISOString().slice(0, 10) })}>+ Add requisition</button>
               </>
             ) : (
               <>
@@ -996,7 +1086,7 @@ export default function Dashboard() {
             <h2>Candidates</h2>
             <p className="sub">Shortlist candidates for a requisition and track them to referral and placement. Open a requisition to see which candidates match its skills.</p>
           </div>
-          <button className="btn" onClick={() => setCandForm({ status: "Shortlisted" })}>+ Add candidate</button>
+          <button className="btn" onClick={() => openCandForm({ status: "Shortlisted" })}>+ Add candidate</button>
         </div>
         <div className="toolbar">
           <input placeholder="Search name, role, skill or email…" value={candSearch} onChange={(e) => setCandSearch(e.target.value)} />
@@ -1014,7 +1104,7 @@ export default function Dashboard() {
                   <td>{c.email && <><a href={`mailto:${c.email}`}>{c.email}</a><br /></>}{c.phone && <a href={`tel:${c.phone}`}>{c.phone}</a>}{c.resumeLink && <><br /><a href={c.resumeLink} target="_blank" rel="noreferrer">Resume / LinkedIn</a></>}</td>
                   <td><span className={statusClass(c.status)}>{c.status}</span></td>
                   <td>{c.requisitionId && reqById[c.requisitionId] ? `${reqById[c.requisitionId].company} · ${reqById[c.requisitionId].role}` : "—"}</td>
-                  <td><button className="linkbtn" onClick={() => setCandForm({ ...c, skillsText: (c.skills || []).join(", ") })}>Edit</button> <button className="linkbtn" onClick={() => remove("candidates", c._id)}>Delete</button></td>
+                  <td><button className="linkbtn" onClick={() => openCandForm({ ...c, skillsText: (c.skills || []).join(", ") })}>Edit</button> <button className="linkbtn" onClick={() => remove("candidates", c._id)}>Delete</button></td>
                 </tr>
               ))}
             </tbody>
@@ -1027,7 +1117,7 @@ export default function Dashboard() {
 
       {/* Requisition form */}
       {reqForm && (
-        <div className="modal-back" onClick={() => setReqForm(null)}>
+        <div className="modal-back" onClick={closeTopModal}>
           <div className="modal form-modal" onClick={(e) => e.stopPropagation()}>
             <h2>{reqForm._id ? "Edit requisition" : "New requisition"}</h2>
             <p className="meta">Step 1 of 6 — collect the requisition. After saving, the dashboard will tell you the next step: find who to contact at this company.</p>
@@ -1050,14 +1140,14 @@ export default function Dashboard() {
               <label>Tags (comma separated)</label><input value={reqForm.tagsText ?? (reqForm.tags || []).join(", ")} onChange={(e) => setReqForm({ ...reqForm, tagsText: e.target.value })} placeholder="urgent, tech, remote" />
               <label>Notes</label><textarea rows={3} value={reqForm.notes || ""} onChange={(e) => setReqForm({ ...reqForm, notes: e.target.value })} />
             </form>
-            <div className="actions"><button type="button" className="btn secondary" onClick={() => setReqForm(null)}>Cancel</button><button className="btn" type="submit" form="req-form">Save requisition</button></div>
+            <div className="actions"><button type="button" className="btn secondary" onClick={closeTopModal}>Cancel</button><button className="btn" type="submit" form="req-form">Save requisition</button></div>
           </div>
         </div>
       )}
 
       {/* Person form */}
       {personForm && (
-        <div className="modal-back" onClick={() => setPersonForm(null)}>
+        <div className="modal-back" onClick={closeTopModal}>
           <div className="modal form-modal" onClick={(e) => e.stopPropagation()}>
             <h2>{personForm._id ? "Edit person" : "Add person / contact"}</h2>
             <form id="person-form" onSubmit={savePerson}>
@@ -1078,14 +1168,14 @@ export default function Dashboard() {
               </select>
               <label>Notes</label><textarea rows={3} value={personForm.notes || ""} onChange={(e) => setPersonForm({ ...personForm, notes: e.target.value })} placeholder="How you found them, who introduced you…" />
             </form>
-            <div className="actions"><button type="button" className="btn secondary" onClick={() => setPersonForm(null)}>Cancel</button><button className="btn" type="submit" form="person-form">Save person</button></div>
+            <div className="actions"><button type="button" className="btn secondary" onClick={closeTopModal}>Cancel</button><button className="btn" type="submit" form="person-form">Save person</button></div>
           </div>
         </div>
       )}
 
       {/* Candidate form */}
       {candForm && (
-        <div className="modal-back" onClick={() => setCandForm(null)}>
+        <div className="modal-back" onClick={closeTopModal}>
           <div className="modal form-modal" onClick={(e) => e.stopPropagation()}>
             <h2>{candForm._id ? "Edit candidate" : "Add candidate"}</h2>
             <form id="cand-form" onSubmit={saveCand}>
@@ -1106,14 +1196,14 @@ export default function Dashboard() {
                 {reqs.map((r) => <option key={r._id} value={r._id}>{r.company} · {r.role}</option>)}
               </select>
             </form>
-            <div className="actions"><button type="button" className="btn secondary" onClick={() => setCandForm(null)}>Cancel</button><button className="btn" type="submit" form="cand-form">Save candidate</button></div>
+            <div className="actions"><button type="button" className="btn secondary" onClick={closeTopModal}>Cancel</button><button className="btn" type="submit" form="cand-form">Save candidate</button></div>
           </div>
         </div>
       )}
 
       {/* Communication note form (add / edit) */}
       {tpForm && (
-        <div className="modal-back" onClick={() => setTpForm(null)}>
+        <div className="modal-back" onClick={closeTopModal}>
           <div className="modal form-modal" onClick={(e) => e.stopPropagation()}>
             <h2>{tpForm._id ? "Edit communication note" : "Log a conversation"}</h2>
             <p className="meta">Who did you talk to, what did they say, what happens next? This becomes the conversation timeline for the person and the requisition.</p>
@@ -1130,7 +1220,7 @@ export default function Dashboard() {
               <label>What did they say / promise?</label><textarea rows={2} value={tpForm.outcome} onChange={(e) => setTpForm({ ...tpForm, outcome: e.target.value })} placeholder="e.g. Will share the JD on WhatsApp tomorrow" />
               <label>Next step</label><input value={tpForm.nextStep} onChange={(e) => setTpForm({ ...tpForm, nextStep: e.target.value })} placeholder="e.g. Send 3 CVs by Thursday" />
             </form>
-            <div className="actions"><button type="button" className="btn secondary" onClick={() => setTpForm(null)}>Cancel</button><button className="btn" type="submit" form="touch-form">Save note</button></div>
+            <div className="actions"><button type="button" className="btn secondary" onClick={closeTopModal}>Cancel</button><button className="btn" type="submit" form="touch-form">Save note</button></div>
           </div>
         </div>
       )}
@@ -1153,17 +1243,17 @@ export default function Dashboard() {
               personById={personById}
               nextStage={nextStageOf(detail.status)}
               onClose={() => setDetail(null)}
-              onAddPerson={() => setPersonForm({ company: detail.company, requisitionId: detail._id, connectionStatus: "To Contact" })}
+              onAddPerson={() => openPersonForm({ company: detail.company, requisitionId: detail._id, connectionStatus: "To Contact" })}
               onOpenPerson={openPersonDetail}
               onNextStep={() => doNextStep(detail)}
               onMoveStage={(s) => moveStage(detail, s)}
-              onEditTouchpoint={(t) => setTpForm({ _id: t._id, type: t.type, date: (t.date || "").slice(0, 10), notes: t.notes || "", outcome: t.outcome || "", nextStep: t.nextStep || "", replyStatus: t.replyStatus || "Waiting for reply", nextFollowUpDate: (t.nextFollowUpDate || "").slice(0, 10), personId: t.personId || "", requisitionId: t.requisitionId || "" })}
+              onEditTouchpoint={(t) => openTpForm({ _id: t._id, type: t.type, date: (t.date || "").slice(0, 10), notes: t.notes || "", outcome: t.outcome || "", nextStep: t.nextStep || "", replyStatus: t.replyStatus || "Waiting for reply", nextFollowUpDate: (t.nextFollowUpDate || "").slice(0, 10), personId: t.personId || "", requisitionId: t.requisitionId || "" })}
               onDeleteTouchpoint={(id) => remove("touchpoints", id)}
-              onLogConversation={() => setTpForm({ type: "WhatsApp", date: new Date().toISOString().slice(0, 10), notes: "", outcome: "", nextStep: "", replyStatus: "Waiting for reply", nextFollowUpDate: "", personId: contacts[0]?._id || "", requisitionId: detail._id })}
+              onLogConversation={() => openTpForm({ type: "WhatsApp", date: new Date().toISOString().slice(0, 10), notes: "", outcome: "", nextStep: "", replyStatus: "Waiting for reply", nextFollowUpDate: "", personId: contacts[0]?._id || "", requisitionId: detail._id })}
               onShortlist={async (c) => { await api(`/api/candidates/${c._id}`, { method: "PUT", body: JSON.stringify({ requisitionId: detail._id, status: "Shortlisted" }) }); load(); openDetail(detail); }}
-              onEditCandidate={(c) => setCandForm({ ...c, skillsText: (c.skills || []).join(", ") })}
-              onAddCandidate={() => setCandForm({ status: "Shortlisted", requisitionId: detail._id })}
-              onEditReq={() => setReqForm({ ...detail, skillsText: (detail.skills || []).join(", "), tagsText: (detail.tags || []).join(", ") })}
+              onEditCandidate={(c) => openCandForm({ ...c, skillsText: (c.skills || []).join(", ") })}
+              onAddCandidate={() => openCandForm({ status: "Shortlisted", requisitionId: detail._id })}
+              onEditReq={() => openReqForm({ ...detail, skillsText: (detail.skills || []).join(", "), tagsText: (detail.tags || []).join(", ") })}
               onDeleteReq={() => remove("requisitions", detail._id)}
             />
           </div>
@@ -1187,7 +1277,7 @@ export default function Dashboard() {
             <h3 style={{ marginTop: 20 }}>Requisitions at {personDetail.company}</h3>
             {personDetailReqs.length === 0 && <p className="meta">No requisitions linked to this person/company yet.</p>}
             {personDetailReqs.map((r) => (
-              <div key={r._id} className="listrow" style={{ marginBottom: 8, cursor: "pointer" }} onClick={() => { setPersonDetail(null); openDetail(r); }}>
+              <div key={r._id} className="listrow" style={{ marginBottom: 8, cursor: "pointer" }} onClick={() => openDetail(r)}>
                 <div><b>{r.company} — {r.role}</b><div className="meta">Step {reqFlow(r).current + 1} of 6 · {reqFlow(r).allDone ? "Done" : reqFlow(r).next.label}</div></div>
                 <span className="pill">{r.status}</span>
               </div>
@@ -1206,9 +1296,9 @@ export default function Dashboard() {
                 </li>
               ))}
             </ul>
-            <button className="btn small" onClick={() => setTpForm({ type: "WhatsApp", date: new Date().toISOString().slice(0, 10), notes: "", outcome: "", nextStep: "", replyStatus: "Waiting for reply", nextFollowUpDate: "", personId: personDetail._id, requisitionId: personDetail.requisitionId || "" })}>+ Log a conversation</button>
+            <button className="btn small" onClick={() => openTpForm({ type: "WhatsApp", date: new Date().toISOString().slice(0, 10), notes: "", outcome: "", nextStep: "", replyStatus: "Waiting for reply", nextFollowUpDate: "", personId: personDetail._id, requisitionId: personDetail.requisitionId || "" })}>+ Log a conversation</button>
             <div className="actions">
-              <button className="btn secondary" onClick={() => setPersonForm(personDetail)}>Edit person</button>
+              <button className="btn secondary" onClick={() => openPersonForm(personDetail)}>Edit person</button>
               <button className="btn" onClick={() => setPersonDetail(null)}>Close</button>
             </div>
           </div>
@@ -1228,7 +1318,7 @@ export default function Dashboard() {
             <h3>Requisitions</h3>
             {(companyDetail.requisitionList || []).length === 0 && <p className="meta">No requisitions for this company yet.</p>}
             {(companyDetail.requisitionList || []).map((r) => (
-              <div key={r._id} className="listrow" style={{ marginBottom: 8, cursor: "pointer" }} onClick={() => { setCompanyDetail(null); openDetail(r); }}>
+              <div key={r._id} className="listrow" style={{ marginBottom: 8, cursor: "pointer" }} onClick={() => openDetail(r)}>
                 <div><b>{r.role}</b><div className="meta">{r.source} · Step {reqFlow(r).current + 1} of 6 · {reqFlow(r).allDone ? "Done" : reqFlow(r).next.label}</div></div>
                 <span className="pill">{r.status}</span>
               </div>
