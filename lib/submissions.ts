@@ -103,6 +103,68 @@ export async function syncSubmissionHire(
   }
 }
 
+/**
+ * Keep the per-requisition submission in step when the UI edits the
+ * candidate's global status — the referral side of syncSubmissionHire.
+ * The candidate form and the requisition-detail "Send referral" action
+ * only ever PUT /api/candidates/[id] — the submission is never touched
+ * there — but Reports counts referrals by submission.referredAt, so
+ * without this a referred candidate never shows up as a referral.
+ *
+ *  - status "Sent as Referral" → the linked active submission becomes
+ *    "CV Sent" and referredAt is set to today (Asia/Dhaka, start of
+ *    day) when it does not already have one; an existing referredAt is
+ *    kept.
+ *  - any other status → if the linked submission is "CV Sent" or
+ *    already has a referredAt, it goes back to the status for the new
+ *    candidate status and referredAt is cleared (a referral that did
+ *    not happen must not stay counted). For "Placed" that means
+ *    "Hired" (the hire sync then sets hireDate); for "Shortlisted"
+ *    "Shortlisted"; for "Rejected" "Rejected".
+ *  - no status in the payload → nothing to do.
+ *
+ * Call this BEFORE syncSubmissionHire in the candidates PUT: when a
+ * referral turns into a hire, the referral sync moves the submission
+ * to "Hired" and clears referredAt, and the hire sync then sets
+ * hireDate; in the other direction the hire sync clears hireDate
+ * after the referral sync has re-marked the submission "CV Sent".
+ * Scope and `now` follow syncSubmissionHire. Status changes go
+ * through updateSubmission so the candidate status stays in sync and
+ * the move is logged as an Activity event.
+ */
+export async function syncSubmissionReferral(
+  candidateId: string,
+  candidateStatus: string | undefined,
+  opts: { requisitionId?: string; actor: SessionUser; now?: Date },
+): Promise<void> {
+  if (!candidateStatus) return;
+  const q: Record<string, unknown> = { candidateId, archivedAt: null };
+  if (opts.requisitionId) q.requisitionId = opts.requisitionId;
+  const submissions = await CandidateSubmission.find(q).sort({ updatedAt: -1 }).lean();
+  const today = startOfDhakaDay(dhakaDateOf(opts.now ?? new Date()));
+  for (const sub of submissions) {
+    const id = String(sub._id);
+    if (candidateStatus === "Sent as Referral") {
+      // Already referred with a date — keep the original referral date.
+      if (sub.status === "CV Sent" && sub.referredAt) continue;
+      const patch: Record<string, unknown> = {};
+      if (sub.status !== "CV Sent") patch.status = "CV Sent";
+      if (!sub.referredAt) patch.referredAt = today;
+      if (Object.keys(patch).length > 0) await updateSubmission(id, patch, opts.actor);
+    } else {
+      const target = CANDIDATE_TO_SUBMISSION[candidateStatus] ?? "CV Sent";
+      if (sub.status !== "CV Sent" && !sub.referredAt) continue;
+      if (sub.status === target && !sub.referredAt) continue;
+      // A referral that turns into a hire keeps its referral date: the
+      // referral happened, the hire is its outcome. Only a genuine undo
+      // (back to Shortlisted / Rejected) clears referredAt.
+      const patch: Record<string, unknown> = { status: target };
+      if (candidateStatus !== "Placed") patch.referredAt = null;
+      await updateSubmission(id, patch, opts.actor);
+    }
+  }
+}
+
 export async function listSubmissions(filter: {
   candidateId?: string;
   requisitionId?: string;
