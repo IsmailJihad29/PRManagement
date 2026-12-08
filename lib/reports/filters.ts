@@ -177,8 +177,14 @@ export interface ReportMatches {
   submission: Record<string, unknown>;
   /** Tasks narrowed by the filters (no period — each metric applies its own date field). */
   task: Record<string, unknown>;
-  /** Stage-change Activity events in the period, narrowed by the filters. */
+  /** Stage-change Activity events in the period, narrowed by the filters.
+   * NOTE: the stage filter is NOT applied here — legacy events have no
+   * after.status, so a query-side match would drop them. The stage is
+   * resolved in JS via stageEnteredByEvent (see metrics.computeKpis). */
   activity: Record<string, unknown>;
+  /** The stage filter value, if any — applied in JS against the stage
+   * derived by stageEnteredByEvent (see activity above). */
+  stage?: string;
   /** Requisition ids matching the scope filters (null = no requisition scoping). */
   requisitionIds: mongoose.Types.ObjectId[] | null;
   /** Person ids matching the scope filters (null = no person scoping). */
@@ -316,11 +322,15 @@ export async function applyFilters(parsed: ParsedReportParams): Promise<ReportMa
   const task: Record<string, unknown> = taskAnd.length > 1 ? { $and: taskAnd } : taskAnd[0];
 
   // --- Activity match (stage movements in the period) ----------------------
+  // Deliberately NO after.status condition here: legacy stage-change events
+  // have no after snapshot (their stage lives in the "Moved to <Stage>"
+  // action text), so filtering on after.status would match zero events.
+  // The stage filter is applied in JS via stageEnteredByEvent instead
+  // (metrics.computeKpis); the requisition scope below still applies.
   const actAnd: Record<string, unknown>[] = [
     { eventType: "requisition.stage_changed" },
     { occurredAt: { $gte: period.from, $lte: period.to } },
   ];
-  if (filters.stage) actAnd.push({ "after.status": filters.stage });
   if (requisitionIds !== null) {
     actAnd.push({
       $or: [{ entityId: { $in: requisitionIds } }, { "relatedIds.requisitionId": { $in: requisitionIds } }],
@@ -334,6 +344,7 @@ export async function applyFilters(parsed: ParsedReportParams): Promise<ReportMa
     submission,
     task,
     activity,
+    stage: filters.stage,
     requisitionIds,
     personIds: filters.person
       ? [filters.person]

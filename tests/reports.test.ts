@@ -718,4 +718,102 @@ describe("reports", () => {
       expect(itemsFalse.map((i) => i.name)).toEqual(["Beta Co"]);
     });
   });
+
+  // --- Stage filter + legacy events (the after.status bug) -------------------
+  // Placed LAST on purpose: these tests create two extra requisitions
+  // (r4 Contacting, r5 Closed), which would break the all-time company
+  // counts asserted in the companies block above. Everything here uses the
+  // isolated 20 Nov 2026 period, which no other test touches.
+  describe("stage filter matches legacy events without after.status", () => {
+    let r4Id: mongoose.Types.ObjectId;
+    let r5Id: mongoose.Types.ObjectId;
+
+    beforeAll(async () => {
+      const r4 = await Requisition.create({
+        company: "Beta Co", companyId: betaId, role: "QA Engineer", source: "WhatsApp",
+        status: "Contacting", priority: "Medium", primaryPersonId: bobId,
+        collectedAt: T("2026-11-20T02:00:00.000Z"), receivedDate: T("2026-11-20T02:00:00.000Z"),
+      });
+      const r5 = await Requisition.create({
+        company: "Acme Ltd", companyId: acmeId, role: "DevOps Engineer", source: "LinkedIn",
+        status: "Closed", priority: "Low", primaryPersonId: aliceId,
+        collectedAt: T("2026-11-20T03:00:00.000Z"), receivedDate: T("2026-11-20T03:00:00.000Z"),
+      });
+      r4Id = r4._id as mongoose.Types.ObjectId;
+      r5Id = r5._id as mongoose.Types.ObjectId;
+
+      // Legacy stage events exactly like the live ones: NO before/after
+      // snapshot — the entered stage lives only in the action text.
+      const legacy = async (reqId: mongoose.Types.ObjectId, label: string, stage: string, at: string) => {
+        await Activity.create({
+          action: `Moved to ${stage}`, eventType: "requisition.stage_changed", entityType: "requisition",
+          entityId: reqId, entityLabel: label,
+          occurredAt: T(at),
+          relatedIds: { requisitionId: reqId },
+        });
+      };
+      await legacy(r1Id, "Acme Ltd · Backend Developer", "Booked", "2026-11-20T04:00:00.000Z");
+      await legacy(r1Id, "Acme Ltd · Backend Developer", "Booked", "2026-11-20T05:00:00.000Z");
+      await legacy(r4Id, "Beta Co · QA Engineer", "Contacting", "2026-11-20T06:00:00.000Z");
+      await legacy(r4Id, "Beta Co · QA Engineer", "Contacting", "2026-11-20T07:00:00.000Z");
+      await legacy(r5Id, "Acme Ltd · DevOps Engineer", "Closed", "2026-11-20T08:00:00.000Z");
+      // R2 is currently New, but its event enters Contacting: it counts
+      // unfiltered, but must NOT appear under the New or Contacting filters
+      // (the filter scopes to requisitions in that stage AND movements
+      // into that stage).
+      await legacy(r2Id, "Beta Co · UI Designer", "Contacting", "2026-11-20T09:00:00.000Z");
+    });
+
+    it("unfiltered counts every legacy movement", async () => {
+      const { parsed, matches } = await matchesFor("2026-11-20", "2026-11-20");
+      const kpis = await computeKpis(parsed.period, matches);
+      expect(kpis.stageMovements).toEqual({ Booked: 2, Contacting: 3, Closed: 1 });
+      expect(kpis.stageMovementsTotal).toBe(6);
+      expect(kpis.requisitionsCollected).toBe(2); // R4 + R5
+    });
+
+    it("stage=Booked returns only Booked movements", async () => {
+      const { parsed, matches } = await matchesFor("2026-11-20", "2026-11-20", "&stage=Booked");
+      const kpis = await computeKpis(parsed.period, matches);
+      expect(kpis.stageMovements).toEqual({ Booked: 2 });
+      expect(kpis.stageMovementsTotal).toBe(2);
+      expect(kpis.requisitionsCollected).toBe(0); // R1 was collected 8 Dec
+    });
+
+    it("stage=Contacting returns only Contacting movements of Contacting requisitions", async () => {
+      const { parsed, matches } = await matchesFor("2026-11-20", "2026-11-20", "&stage=Contacting");
+      const kpis = await computeKpis(parsed.period, matches);
+      // R2's Contacting event is excluded: R2 is currently New.
+      expect(kpis.stageMovements).toEqual({ Contacting: 2 });
+      expect(kpis.stageMovementsTotal).toBe(2);
+      expect(kpis.requisitionsCollected).toBe(1); // R4
+    });
+
+    it("stage=Closed returns only Closed movements", async () => {
+      const { parsed, matches } = await matchesFor("2026-11-20", "2026-11-20", "&stage=Closed");
+      const kpis = await computeKpis(parsed.period, matches);
+      expect(kpis.stageMovements).toEqual({ Closed: 1 });
+      expect(kpis.stageMovementsTotal).toBe(1);
+      expect(kpis.requisitionsCollected).toBe(1); // R5
+    });
+
+    it("stage=New returns no movements (no event enters New)", async () => {
+      const { parsed, matches } = await matchesFor("2026-11-20", "2026-11-20", "&stage=New");
+      const kpis = await computeKpis(parsed.period, matches);
+      expect(kpis.stageMovements).toEqual({});
+      expect(kpis.stageMovementsTotal).toBe(0);
+      expect(kpis.requisitionsCollected).toBe(0); // R2 was collected 7 Dec
+    });
+
+    it("stageMovements drill-down returns the filtered records", async () => {
+      const { parsed, matches } = await matchesFor("2026-11-20", "2026-11-20", "&stage=Booked");
+      const d = await getDrilldown("stageMovements:Booked", parsed.period, matches, 1, 50);
+      expect(d.total).toBe(2);
+      expect(d.records.every((r) => r.stageEntered === "Booked")).toBe(true);
+      const { parsed: p2, matches: m2 } = await matchesFor("2026-11-20", "2026-11-20", "&stage=Contacting");
+      const d2 = await getDrilldown("stageMovements:Contacting", p2.period, m2, 1, 50);
+      expect(d2.total).toBe(2);
+      expect(d2.records.every((r) => r.stageEntered === "Contacting")).toBe(true);
+    });
+  });
 });

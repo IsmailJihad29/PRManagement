@@ -193,7 +193,11 @@ export async function computeKpis(period: ResolvedPeriod, matches: ReportMatches
   const stageMovements: Record<string, number> = {};
   for (const e of stageEvents as { after?: { status?: unknown } | null; action?: string; details?: string }[]) {
     const stage = stageEnteredByEvent(e);
-    if (stage) stageMovements[stage] = (stageMovements[stage] ?? 0) + 1;
+    if (!stage) continue;
+    // Stage filter, applied here in JS (not in the Mongo match): legacy
+    // events have no after.status, so a query-side filter would drop them.
+    if (matches.stage && stage !== matches.stage) continue;
+    stageMovements[stage] = (stageMovements[stage] ?? 0) + 1;
   }
   const stageMovementsTotal = Object.values(stageMovements).reduce((a, b) => a + b, 0);
 
