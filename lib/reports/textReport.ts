@@ -383,9 +383,28 @@ function emptyPeriodPhrase(report: TextReportSource | null | undefined): string 
   return "in this period";
 }
 
-/** "today" for the daily template, "in this period" for every other one. */
-function emptySectionPhrase(template: string): string {
-  return template === "daily" ? "today" : "in this period";
+/** Period-aware phrase for the empty-section lines: "today" for today,
+ * "yesterday" for yesterday, "this week" / "last week" / "this month" /
+ * "last month" for those periods, "in this period" for custom / unknown.
+ * Keyed off the PERIOD, not the template: the template can be "daily"
+ * while the period is a whole month, and "today" would then be wrong. */
+function emptySectionPhrase(periodKey: string | undefined): string {
+  switch (periodKey) {
+    case "today":
+      return "today";
+    case "yesterday":
+      return "yesterday";
+    case "this-week":
+      return "this week";
+    case "last-week":
+      return "last week";
+    case "this-month":
+      return "this month";
+    case "last-month":
+      return "last month";
+    default:
+      return "in this period";
+  }
 }
 
 function stageMovementsTotal(kpis: TextReportKpis): number {
@@ -451,7 +470,7 @@ export function buildTextReport(
   const periodLabel = report?.period?.label ?? "";
   const title = periodLabel ? `${templateLabel} Report — ${periodLabel}` : `${templateLabel} Report`;
   const kpis = report?.kpis ?? {};
-  const when = emptySectionPhrase(template);
+  const when = emptySectionPhrase(report?.period?.key);
 
   const companiesCount = num(kpis.uniqueCompaniesContacted);
   const peopleCount = num(kpis.uniquePeopleContacted);
@@ -514,7 +533,7 @@ export function buildTextReport(
   );
   sections.push(
     bulletSection(
-      `People talked to: ${peopleCount}`,
+      `People contacted: ${peopleCount}`,
       details.peopleContacted,
       peopleCount,
       `No conversations ${when}.`,

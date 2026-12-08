@@ -72,7 +72,7 @@ describe("buildTextReport", () => {
         "Companies contacted: 0",
         "No companies contacted today.",
         "",
-        "People talked to: 0",
+        "People contacted: 0",
         "No conversations today.",
         "",
         "Conversations: 0",
@@ -114,6 +114,23 @@ describe("buildTextReport", () => {
         "No requisitions collected in this period.",
       ].join("\n"),
     );
+  });
+
+  it("wording follows the PERIOD, not the template: daily template + this-month period says 'this month', never 'today'", () => {
+    const text = buildTextReport(
+      {
+        ...EMPTY_DAY,
+        period: { key: "this-month", label: "This month, December 2026", from: MONTH_FROM, to: MONTH_TO },
+        cohortConversion: { cohortSize: 0, booked: null, bookedPct: null },
+      },
+      emptyTextReportDetails(),
+    );
+    expect(text.split("\n")[0]).toBe("Daily Report — This month, December 2026");
+    expect(text).toContain("No companies contacted this month.");
+    expect(text).toContain("No requisitions collected this month.");
+    expect(text).toContain("No hires this month.");
+    expect(text).toContain("No stage movements this month.");
+    expect(text).not.toContain("today");
   });
 
   it("(2) a day with mixed data, exact lines", () => {
@@ -185,7 +202,7 @@ describe("buildTextReport", () => {
         "- ReachSavvy Solutions Limited",
         "- US-Bangla Airlines",
         "",
-        "People talked to: 2",
+        "People contacted: 2",
         "- Nishat Sultana Marha",
         "- Rakibul Islam",
         "",
@@ -281,10 +298,10 @@ describe("buildTextReport", () => {
         "Company Relationship Report — This month, December 2026",
         "",
         "Companies contacted: 0",
-        "No companies contacted in this period.",
+        "No companies contacted this month.",
         "",
-        "People talked to: 0",
-        "No conversations in this period.",
+        "People contacted: 0",
+        "No conversations this month.",
         "",
         "Conversations: 0",
         "No conversations recorded.",
@@ -299,22 +316,22 @@ describe("buildTextReport", () => {
         "- Smart Technologies (BD) Ltd — Fullstack Software Engeener",
         "",
         "Shortlisted: 0",
-        "No resumes shortlisted in this period.",
+        "No resumes shortlisted this month.",
         "",
         "Referrals sent: 0",
-        "No referrals sent in this period.",
+        "No referrals sent this month.",
         "",
         "Companies referred to: 0",
-        "No companies referred to in this period.",
+        "No companies referred to this month.",
         "",
         "Referrals by company:",
-        "No referrals sent in this period.",
+        "No referrals sent this month.",
         "",
         "Hires: 0",
-        "No hires in this period.",
+        "No hires this month.",
         "",
         "Follow-ups due: 0",
-        "No follow-ups due in this period.",
+        "No follow-ups due this month.",
         "",
         "Follow-ups overdue: 0",
         "No overdue follow-ups.",
@@ -402,7 +419,7 @@ describe("buildTextReport", () => {
     const text = buildTextReport(report, details);
     expect(text.split("\n")[0]).toBe("Monthly Report — This month, December 2026");
     expect(text).toContain("Companies contacted: 1\n- US-Bangla Airlines");
-    expect(text).toContain("People talked to: 1\n- Rakibul Islam");
+    expect(text).toContain("People contacted: 1\n- Rakibul Islam");
     expect(text).toContain("Conversations: 0\nNo conversations recorded.");
     expect(text).toContain("Requisitions collected: 10");
     expect(text).toContain("- Software Team — US-Bangla Airlines");
@@ -424,7 +441,7 @@ describe("buildTextReport", () => {
         "- Smart Technologies (BD) Ltd — Fullstack Software Engeener",
     );
     expect(text).toContain("Companies referred to: 0");
-    expect(text).toContain("Hires: 0\nNo hires in this period.");
+    expect(text).toContain("Hires: 0\nNo hires this month.");
     expect(text).toContain("Waiting for reply: 1\n- Rakibul Islam — US-Bangla Airlines");
     expect(text).toContain("Out of 10 collected, 2 booked (20%).");
     expect(text).not.toContain("No activity recorded");

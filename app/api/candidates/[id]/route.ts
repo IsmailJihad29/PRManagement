@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { connectDB, dbNotConfiguredResponse, isDbConfigured } from "@/lib/mongodb";
 import { Candidate, logActivity } from "@/lib/models";
+import { syncSubmissionHire } from "@/lib/submissions";
 import { getAuth } from "@/lib/auth";
 import {
   badRequest,
@@ -31,6 +32,19 @@ export async function PUT(req: NextRequest, { params }: { params: { id: string }
     }
     const item = await Candidate.findByIdAndUpdate(params.id, parsed.data, { new: true, runValidators: true });
     if (!item) return notFound();
+    // The UI edits the candidate's global status; keep the linked
+    // submission's hire state in step (Reports counts hires by
+    // submission.hireDate — see syncSubmissionHire). Scope: the
+    // requisition in the request when given, else the candidate's
+    // stored requisition, else every active submission.
+    await syncSubmissionHire(params.id, parsed.data.status, {
+      requisitionId: parsed.data.requisitionId
+        ? String(parsed.data.requisitionId)
+        : item.requisitionId
+          ? String(item.requisitionId)
+          : undefined,
+      actor: user,
+    });
     await logActivity({
       action: `Updated candidate ${item.name}`,
       eventType: "candidate.updated",
