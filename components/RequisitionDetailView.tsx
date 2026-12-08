@@ -11,7 +11,7 @@ import { useMemo } from "react";
 import type { CandidateDTO, PersonDTO, RequisitionDTO, TouchpointDTO } from "@/lib/types";
 import { Icon, initials, type IconName } from "./icons";
 
-const STAGES = ["New", "Contacting", "Booked", "Shortlisting", "Referred", "Closed"];
+const STAGES = ["New", "Contacting", "Booked", "Shortlisting", "Referred", "Placed", "Closed"];
 
 const FLOW_STEPS = [
   { n: 1, title: "Collect", hint: "Company, role and source are saved." },
@@ -51,22 +51,27 @@ function skillOverlap(a: string[], b: string[]) {
   return a.filter((s) => setB.has(normSkill(s)));
 }
 function stagePillClass(s: string) {
-  const m: Record<string, string> = { New: "stage-new", Contacting: "stage-contacting", Booked: "stage-booked", Shortlisting: "stage-shortlisting", Referred: "stage-referred", Closed: "stage-closed" };
-  return "pill " + (m[s] || "");
+  const m: Record<string, string> = { New: "stage-new", Contacting: "stage-contacting", Booked: "stage-booked", Shortlisting: "stage-shortlisting", Referred: "stage-referred", Placed: "stage-referred", Closed: "stage-closed" };
+  return "pill status " + (m[s] || "");
 }
 function priorityClass(p: string) {
-  return "pill " + (p === "High" ? "high" : p === "Medium" ? "medium" : "low");
+  // Detail header renders "Medium priority" etc. — a longer label set
+  // than bare High/Medium/Low, so it gets its own fixed width.
+  return "pill priority-long " + (p === "High" ? "high" : p === "Medium" ? "medium" : "low");
 }
 function priorityDot(p: string) {
-  return p === "High" ? "#F59E0B" : p === "Medium" ? "#A78BFA" : "#9CA3AF";
+  return p === "High" ? "#B45309" : p === "Medium" ? "#6D28D9" : "#6B7280";
 }
-function statusPillClass(s: string) {
-  return "pill " + s.toLowerCase().replace(/[^a-z]+/g, "-");
+function connPillClass(s: string) {
+  return "pill conn " + s.toLowerCase().replace(/[^a-z]+/g, "-");
+}
+function candPillClass(s: string) {
+  return "pill cand " + s.toLowerCase().replace(/[^a-z]+/g, "-");
 }
 function replyPillClass(s?: string) {
-  if (s === "Replied") return "pill stage-referred";
-  if (s === "Waiting for reply") return "pill stage-contacting";
-  return "pill stage-closed";
+  if (s === "Replied") return "pill reply stage-referred";
+  if (s === "Waiting for reply") return "pill reply stage-contacting";
+  return "pill reply stage-closed";
 }
 function touchIcon(type: string): IconName {
   if (type === "Email") return "mail";
@@ -179,10 +184,10 @@ export default function RequisitionDetailView(props: DetailViewProps) {
               <div className="d-personhead">
                 <div className="d-avatar sm">{initials(p.name)}</div>
                 <div style={{ flex: 1, minWidth: 0 }}>
-                  <div><b style={{ fontSize: 16 }}>{p.name}</b> <span className={statusPillClass(p.connectionStatus)}>{p.connectionStatus}</span></div>
-                  <div className="meta" style={{ marginTop: 2 }}>{p.role || "—"} · {p.company}</div>
+                  <div><b style={{ fontSize: 16 }}>{p.name}</b> <span className={connPillClass(p.connectionStatus)}>{p.connectionStatus}</span></div>
+                  <div className="meta" style={{ marginTop: 4 }}>{p.role || "—"} · {p.company}</div>
                 </div>
-                {props.onOpenPerson && <button className="linkbtn" onClick={() => props.onOpenPerson!(p)}>Full history →</button>}
+                {props.onOpenPerson && <button className="linkbtn" style={{ alignSelf: "center" }} onClick={() => props.onOpenPerson!(p)}>Full history →</button>}
               </div>
               <div className="d-channels">
                 {p.phone && <a className="d-channel" href={`tel:${p.phone}`}><Icon name="phone" size={16} /><span>{p.phone}</span></a>}
@@ -191,7 +196,7 @@ export default function RequisitionDetailView(props: DetailViewProps) {
                 {p.linkedin && <a className="d-channel" href={extLink(p.linkedin)} target="_blank" rel="noreferrer"><Icon name="linkedin" size={16} /><span>LinkedIn profile</span></a>}
                 {!p.phone && !p.whatsapp && !p.email && !p.linkedin && <span className="meta">No contact details yet</span>}
               </div>
-              {p.notes && <p className="pnotes" style={{ marginTop: 10 }}>{p.notes}</p>}
+              {p.notes && <p className="pnotes" style={{ marginTop: 8 }}>{p.notes}</p>}
               <div className="meta" style={{ marginTop: 8 }}>Touch history: {touchpoints.filter((t) => t.personId === p._id).length} conversation(s) with this person</div>
               <div className="d-iconbtns">
                 {p.phone && <a className="d-iconbtn" href={`tel:${p.phone}`}><Icon name="phone" size={15} />Call</a>}
@@ -238,17 +243,17 @@ export default function RequisitionDetailView(props: DetailViewProps) {
       <div className="d-nextcard">
         <div>
           <b>{flow.allDone ? "All steps done — referral sent." : `Next: ${flow.next.label}`}</b>
-          {!flow.allDone && <div className="meta" style={{ marginTop: 3 }}>{FLOW_STEPS[flow.current].hint}</div>}
+          {!flow.allDone && <div className="meta" style={{ marginTop: 4 }}>{FLOW_STEPS[flow.current].hint}</div>}
         </div>
         {!flow.allDone && props.onNextStep && <button className="btn small" onClick={props.onNextStep}>{flow.next.cta} →</button>}
       </div>
 
       {props.onMoveStage && (
-        <div style={{ display: "flex", gap: 12, alignItems: "center", flexWrap: "wrap", marginTop: 14 }}>
+        <div style={{ display: "flex", gap: 12, alignItems: "center", flexWrap: "wrap", marginTop: 16 }}>
           <label style={{ margin: 0 }}>Stage: </label>
           <select style={{ width: "auto" }} value={item.status} onChange={(e) => props.onMoveStage!(e.target.value)}>{STAGES.map((s) => <option key={s}>{s}</option>)}</select>
           <span className="meta">{days} day(s) in {item.status}</span>
-          {props.nextStage && <button className="btn small" onClick={() => props.onMoveStage!(props.nextStage!)}>Move to {props.nextStage} →</button>}
+          {props.nextStage && <button className="btn small move" onClick={() => props.onMoveStage!(props.nextStage!)}>Move to {props.nextStage} →</button>}
         </div>
       )}
 
@@ -267,9 +272,9 @@ export default function RequisitionDetailView(props: DetailViewProps) {
               {t.notes && <p style={{ margin: "8px 0 0" }}>{t.notes}</p>}
               {t.outcome && <p className="d-tlout">They said / promised: {t.outcome}</p>}
               {t.nextStep && <p className="d-tlnext">Next step: {t.nextStep}</p>}
-              <p className="meta" style={{ marginTop: 6 }}>Next follow-up: {fmtDate(t.nextFollowUpDate)}</p>
+              <p className="meta" style={{ marginTop: 8 }}>Next follow-up: {fmtDate(t.nextFollowUpDate)}</p>
               {(props.onEditTouchpoint || props.onDeleteTouchpoint) && (
-                <div style={{ marginTop: 6 }}>
+                <div style={{ marginTop: 8 }}>
                   {props.onEditTouchpoint && <button className="linkbtn" onClick={() => props.onEditTouchpoint!(t)}>Edit</button>}{" "}
                   {props.onDeleteTouchpoint && <button className="linkbtn" onClick={() => props.onDeleteTouchpoint!(t._id)}>Delete</button>}
                 </div>
@@ -288,7 +293,7 @@ export default function RequisitionDetailView(props: DetailViewProps) {
         <div key={c._id} className="d-candrow">
           <div className="d-avatar sm">{initials(c.name)}</div>
           <div className="d-candmain">
-            <div><b>{c.name}</b> <span className="meta">· {c.role || ""}</span> <span className={statusPillClass(c.status)}>{c.status}</span></div>
+            <div><b>{c.name}</b> <span className="meta">· {c.role || ""}</span> <span className={candPillClass(c.status)}>{c.status}</span></div>
             <div className="d-matchbar"><i style={{ width: `${pct}%` }} /></div>
             <div className="meta">{pct}% match · {match.map((s) => <span className="tag" key={s}>{s}</span>)}</div>
           </div>
@@ -303,14 +308,14 @@ export default function RequisitionDetailView(props: DetailViewProps) {
         <div key={c._id} className="d-candrow">
           <div className="d-avatar sm">{initials(c.name)}</div>
           <div className="d-candmain">
-            <div><b>{c.name}</b> <span className="meta">· {c.role || ""}</span> <span className={statusPillClass(c.status)}>{c.status}</span></div>
-            {(c.skills || []).length > 0 && <div style={{ marginTop: 6 }}>{(c.skills || []).map((s) => <span className="tag" key={s}>{s}</span>)}</div>}
+            <div><b>{c.name}</b> <span className="meta">· {c.role || ""}</span> <span className={candPillClass(c.status)}>{c.status}</span></div>
+            {(c.skills || []).length > 0 && <div style={{ marginTop: 8 }}>{(c.skills || []).map((s) => <span className="tag" key={s}>{s}</span>)}</div>}
           </div>
           {props.onEditCandidate && <button className="linkbtn" onClick={() => props.onEditCandidate!(c)}>Edit</button>}
         </div>
       ))}
       {shortlisted.length === 0 && <p style={{ color: "var(--muted)" }}>No candidates shortlisted for this requisition yet.</p>}
-      {props.onAddCandidate && <button className="btn secondary small" style={{ marginTop: 10 }} onClick={props.onAddCandidate}>+ Shortlist candidate</button>}
+      {props.onAddCandidate && <button className="btn secondary small" style={{ marginTop: 8 }} onClick={props.onAddCandidate}>+ Shortlist candidate</button>}
 
       {(props.onEditReq || props.onDeleteReq || props.onClose) && (
         <div className="actions">

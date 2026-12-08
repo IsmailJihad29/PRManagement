@@ -1,6 +1,17 @@
 import { NextRequest, NextResponse } from "next/server";
 import { connectDB, dbNotConfiguredResponse, isDbConfigured } from "@/lib/mongodb";
-import { Candidate } from "@/lib/models";
+import { Candidate, logActivity } from "@/lib/models";
+import { getAuth } from "@/lib/auth";
+import {
+  badRequest,
+  forbidden,
+  mongooseError,
+  notFound,
+  ok,
+  stripProtectedFields,
+  unauthorized,
+} from "@/lib/http";
+import { candidateUpdateSchema, parseJsonBody, zodIssues } from "@/lib/validation";
 
 export const dynamic = "force-dynamic";
 
@@ -8,25 +19,57 @@ export async function PUT(req: NextRequest, { params }: { params: { id: string }
   if (!isDbConfigured()) return NextResponse.json(dbNotConfiguredResponse(), { status: 503 });
   try {
     await connectDB();
-    const body = await req.json();
-    if (typeof body.skills === "string") {
-      body.skills = body.skills.split(",").map((s: string) => s.trim()).filter(Boolean);
+    const user = await getAuth(req);
+    if (!user) return unauthorized();
+    const raw = await parseJsonBody(req);
+    if (raw === null || typeof raw !== "object" || Array.isArray(raw)) {
+      return badRequest("Invalid request body.");
     }
-    const item = await Candidate.findByIdAndUpdate(params.id, body, { new: true, runValidators: true });
-    if (!item) return NextResponse.json({ error: "Not found" }, { status: 404 });
-    return NextResponse.json({ configured: true, item });
+    const parsed = candidateUpdateSchema.safeParse(stripProtectedFields(raw as Record<string, unknown>));
+    if (!parsed.success) {
+      return badRequest("Check the form and try again.", zodIssues(parsed.error));
+    }
+    const item = await Candidate.findByIdAndUpdate(params.id, parsed.data, { new: true, runValidators: true });
+    if (!item) return notFound();
+    await logActivity({
+      action: `Updated candidate ${item.name}`,
+      eventType: "candidate.updated",
+      entityType: "candidate",
+      entityId: params.id,
+      entityLabel: item.name,
+      actorId: user.id,
+      actorName: user.name,
+      relatedIds: { candidateId: item._id },
+    });
+    return ok({ item });
   } catch (e) {
-    return NextResponse.json({ error: String(e) }, { status: 500 });
+    return mongooseError(e, "PUT /api/candidates/[id]");
   }
 }
 
-export async function DELETE(_req: NextRequest, { params }: { params: { id: string } }) {
+// DELETE archives instead of hard-deleting (Phase 1 soft delete).
+// The candidate's submissions stay intact. Admin only.
+export async function DELETE(req: NextRequest, { params }: { params: { id: string } }) {
   if (!isDbConfigured()) return NextResponse.json(dbNotConfiguredResponse(), { status: 503 });
   try {
     await connectDB();
-    await Candidate.findByIdAndDelete(params.id);
-    return NextResponse.json({ configured: true, ok: true });
+    const user = await getAuth(req);
+    if (!user) return unauthorized();
+    if (user.role !== "Admin") return forbidden("Only an Admin can archive a candidate.");
+    const item = await Candidate.findByIdAndUpdate(params.id, { archivedAt: new Date() }, { new: true });
+    if (!item) return notFound();
+    await logActivity({
+      action: `Archived candidate ${item.name}`,
+      eventType: "candidate.updated",
+      entityType: "candidate",
+      entityId: params.id,
+      entityLabel: item.name,
+      actorId: user.id,
+      actorName: user.name,
+      relatedIds: { candidateId: item._id },
+    });
+    return ok({ ok: true, archived: true });
   } catch (e) {
-    return NextResponse.json({ error: String(e) }, { status: 500 });
+    return mongooseError(e, "DELETE /api/candidates/[id]");
   }
 }

@@ -1,1 +1,37 @@
-{"dependencies":{"mongoose":"^8.9.5","next":"^14.2.18","react":"^18.3.1","react-dom":"^18.3.1"},"description":"PR Partner Relation Management — dashboard-only tracker for requisitions, company contacts, follow-ups and candidate referrals.","devDependencies":{"@types/node":"^22.10.2","@types/react":"^18.3.12","@types/react-dom":"^18.3.1","typescript":"^5.7.2"},"engines":{"node":">=18.18.0"},"name":"pr-partner-dashboard","private":true,"scripts":{"build":"next build","dev":"next dev","lint":"next lint","start":"next start"},"version":"1.0.0"}
+{
+  "dependencies": {
+    "bcryptjs": "^3.0.3",
+    "exceljs": "^4.4.0",
+    "mongoose": "^8.9.5",
+    "next": "^14.2.18",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1",
+    "zod": "^4.6.7"
+  },
+  "description": "PR Partner Relation Management — dashboard-only tracker for requisitions, company contacts, follow-ups and candidate referrals.",
+  "devDependencies": {
+    "@types/bcryptjs": "^2.4.6",
+    "@types/node": "^22.10.2",
+    "@types/react": "^18.3.12",
+    "@types/react-dom": "^18.3.1",
+    "eslint": "^8.57.1",
+    "eslint-config-next": "^14.2.35",
+    "mongodb-memory-server": "^11.4.0",
+    "typescript": "^5.7.2",
+    "vitest": "^5.1.2"
+  },
+  "engines": {
+    "node": ">=18.18.0"
+  },
+  "name": "pr-partner-dashboard",
+  "private": true,
+  "scripts": {
+    "build": "next build",
+    "dev": "next dev",
+    "lint": "next lint",
+    "start": "next start",
+    "test": "vitest run",
+    "test:watch": "vitest"
+  },
+  "version": "1.0.0"
+}

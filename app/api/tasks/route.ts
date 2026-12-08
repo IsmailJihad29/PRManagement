@@ -1,6 +1,14 @@
 import { NextRequest, NextResponse } from "next/server";
 import { connectDB, dbNotConfiguredResponse, isDbConfigured } from "@/lib/mongodb";
-import { Task, logActivity } from "@/lib/models";
+import { Task, logActivity, notArchivedFilter } from "@/lib/models";
+import { getAuth } from "@/lib/auth";
+import {
+  badRequest,
+  mongooseError,
+  ok,
+  unauthorized,
+} from "@/lib/http";
+import { parseJsonBody, taskCreateSchema, zodIssues } from "@/lib/validation";
 
 export const dynamic = "force-dynamic";
 
@@ -9,15 +17,20 @@ export async function GET(req: NextRequest) {
   if (!isDbConfigured()) return NextResponse.json(dbNotConfiguredResponse(), { status: 503 });
   try {
     await connectDB();
+    const user = await getAuth(req);
+    if (!user) return unauthorized();
     const { searchParams } = new URL(req.url);
-    const q: Record<string, unknown> = {};
+    const includeArchived = searchParams.get("includeArchived") === "true" && user.role === "Admin";
+    const q: Record<string, unknown> = includeArchived ? {} : notArchivedFilter();
     const done = searchParams.get("done");
     if (done === "true") q.done = true;
     if (done === "false") q.done = false;
+    const status = searchParams.get("status");
+    if (status) q.status = status;
     const items = await Task.find(q).sort({ done: 1, dueDate: 1, createdAt: -1 }).lean();
-    return NextResponse.json({ configured: true, items });
+    return ok({ items });
   } catch (e) {
-    return NextResponse.json({ error: String(e) }, { status: 500 });
+    return mongooseError(e, "GET /api/tasks");
   }
 }
 
@@ -25,18 +38,34 @@ export async function POST(req: NextRequest) {
   if (!isDbConfigured()) return NextResponse.json(dbNotConfiguredResponse(), { status: 503 });
   try {
     await connectDB();
-    const body = await req.json();
-    if (!body.title) return NextResponse.json({ error: "title is required" }, { status: 400 });
-    const item = await Task.create(body);
+    const user = await getAuth(req);
+    if (!user) return unauthorized();
+    const body = await parseJsonBody(req);
+    const parsed = taskCreateSchema.safeParse(body);
+    if (!parsed.success) {
+      return badRequest("Check the form and try again.", zodIssues(parsed.error));
+    }
+    const data = parsed.data;
+    // Keep `done` and `status` in sync at creation (see models.ts hook).
+    const status = data.status || (data.done ? "Done" : "Open");
+    const item = await Task.create({
+      ...data,
+      status,
+      done: status === "Done",
+      completedAt: status === "Done" ? new Date() : undefined,
+      ownerId: user.id,
+    });
     await logActivity({
-      action: "Created task",
+      action: `Created task "${data.title}"`,
+      eventType: "task.created",
       entityType: "task",
       entityId: String(item._id),
-      entityLabel: body.title,
-      actor: body.assignedTo || "",
+      entityLabel: data.title,
+      actorId: user.id,
+      actorName: user.name,
     });
-    return NextResponse.json({ configured: true, item }, { status: 201 });
+    return ok({ item }, 201);
   } catch (e) {
-    return NextResponse.json({ error: String(e) }, { status: 500 });
+    return mongooseError(e, "POST /api/tasks");
   }
 }

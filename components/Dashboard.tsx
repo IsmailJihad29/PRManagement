@@ -1,16 +1,156 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import type { ActivityDTO, CandidateDTO, CompanyDTO, PersonDTO, ReportDTO, RequisitionDTO, StatsDTO, TaskDTO, TouchpointDTO } from "@/lib/types";
+import type { ActivityDTO, CandidateDTO, CompanyDTO, PersonDTO, RequisitionDTO, SessionUserDTO, StatsDTO, TaskDTO, TouchpointDTO } from "@/lib/types";
 import RequisitionDetailView from "./RequisitionDetailView";
 import { Icon, initials } from "./icons";
+import { BrandLockup } from "./Logo";
 
-const STAGES = ["New", "Contacting", "Booked", "Shortlisting", "Referred", "Closed"];
+const STAGES = ["New", "Contacting", "Booked", "Shortlisting", "Referred", "Placed", "Closed"];
 const SOURCES = ["Facebook", "WhatsApp", "Instagram", "LinkedIn", "Other"];
 const CONN_STATUSES = ["To Find", "To Contact", "Connecting", "Connected", "Active Partner", "Dormant"];
 const CAND_STATUSES = ["Shortlisted", "Sent as Referral", "Placed", "Rejected"];
-const TOUCH_TYPES = ["Email", "WhatsApp", "Phone Call", "Meeting"];
+const TOUCH_TYPES = ["Email", "WhatsApp", "Phone Call", "Meeting", "LinkedIn", "Visit", "Other"];
 const REPLY_STATUSES = ["Waiting for reply", "Replied", "No reply yet"];
+
+// ---- Reports (new /api/reports contract) ----
+// Local shapes for the new /api/reports response. lib/types.ts still
+// carries the OLD ReportDTO (a backend agent is replacing it in parallel),
+// so the new shape lives here until then — do not import ReportDTO here.
+// If a field is missing from the response, the view renders "—" or an
+// empty state, never crashes (all KPI/cohort/record access is guarded).
+type ReportTemplate = "daily" | "weekly" | "monthly" | "company" | "followup" | "custom";
+type ReportPeriodKey = "today" | "yesterday" | "this-week" | "last-week" | "this-month" | "last-month" | "custom";
+interface NewReportKpis {
+  outreachAttempts?: number; meaningfulConversations?: number;
+  uniquePeopleContacted?: number; uniqueCompaniesContacted?: number;
+  requisitionsCollected?: number; stageMovements?: Record<string, number>;
+  referralsSent?: number; shortlisted?: number; distinctCandidatesReferred?: number;
+  distinctRequisitionsReferred?: number; interviews?: number; offers?: number;
+  hires?: number; followUpsDue?: number; followUpsOverdue?: number;
+  followUpsCompleted?: number; waitingForReply?: number;
+}
+interface NewReportCohort {
+  cohortSize?: number | null; booked?: number | null; referred?: number | null;
+  placed?: number | null; bookedPct?: number | null; referredPct?: number | null;
+  placedPct?: number | null;
+}
+interface NewReportTrendPoint {
+  date?: string; label?: string; outreachAttempts?: number;
+  meaningfulConversations?: number; requisitionsCollected?: number; referralsSent?: number;
+}
+// Drill-down records carry _id plus human fields; exact field names may
+// vary by metric, so columns read them defensively via recStr/recDate.
+type ReportRecord = { _id?: string; [key: string]: unknown };
+interface NewReportData {
+  template?: string;
+  period?: { key?: string; label?: string; from?: string; to?: string; timezone?: string };
+  filters?: Record<string, unknown>;
+  generatedAt?: string;
+  kpis?: NewReportKpis;
+  cohortConversion?: NewReportCohort | null;
+  trend?: NewReportTrendPoint[];
+  records?: ReportRecord[];
+  totalRecords?: number;
+  page?: number;
+  limit?: number;
+}
+const REPORT_TEMPLATES: { id: ReportTemplate; label: string }[] = [
+  { id: "daily", label: "Daily" },
+  { id: "weekly", label: "Weekly" },
+  { id: "monthly", label: "Monthly" },
+  { id: "company", label: "Company Relationship" },
+  { id: "followup", label: "Follow-up" },
+  { id: "custom", label: "Custom" },
+];
+const TEMPLATE_PERIOD: Record<ReportTemplate, ReportPeriodKey> = {
+  daily: "today", weekly: "this-week", monthly: "this-month",
+  company: "this-month", followup: "this-week", custom: "custom",
+};
+const PERIOD_OPTIONS: { id: ReportPeriodKey; label: string }[] = [
+  { id: "today", label: "Today" },
+  { id: "yesterday", label: "Yesterday" },
+  { id: "this-week", label: "This week" },
+  { id: "last-week", label: "Last week" },
+  { id: "this-month", label: "This month" },
+  { id: "last-month", label: "Last month" },
+  { id: "custom", label: "Custom" },
+];
+const RELATIONSHIP_STATUSES = ["New", "Active Partner", "Dormant", "Not a fit"];
+// Stages that make a company a partner (with relationshipStatus "Active Partner").
+const PARTNER_STAGES = ["Booked", "Shortlisting", "Referred", "Placed"];
+
+// Read a human field off a drill-down record: first non-empty key wins;
+// a linked object ({ name }) resolves to its name, an array to its length.
+function recStr(r: ReportRecord, ...keys: string[]): string {
+  for (const k of keys) {
+    const v = r[k];
+    if (v == null || v === "") continue;
+    if (Array.isArray(v)) return String(v.length);
+    if (typeof v === "object") {
+      const o = v as Record<string, unknown>;
+      const n = o.name ?? o.label ?? o.company ?? o.title;
+      if (typeof n === "string" && n) return n;
+      continue;
+    }
+    return String(v);
+  }
+  return "—";
+}
+function recDate(r: ReportRecord, ...keys: string[]): string {
+  for (const k of keys) {
+    const v = r[k];
+    if (typeof v !== "string" || !v) continue;
+    if (!isNaN(new Date(v).getTime())) return fmtDate(v);
+  }
+  return "—";
+}
+function numOr(v: unknown, fallback = 0): number {
+  return typeof v === "number" && isFinite(v) ? v : fallback;
+}
+function pctOr(v: unknown): string {
+  return typeof v === "number" && isFinite(v) ? `${v}%` : "—";
+}
+
+// Lightweight hand-drawn style SVG illustrations for Reports empty states.
+// Stroke-only, violet + muted on light — same palette as components/icons.tsx.
+function ReportEmptyArt({ kind }: { kind: "conversations" | "records" | "filters" }) {
+  const violet = "#7D5BEF";
+  const soft = "#DCD2F0";
+  if (kind === "conversations") {
+    return (
+      <svg width="180" height="110" viewBox="0 0 180 110" fill="none" stroke={violet} strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+        <path d="M16 24c-2 13 2 28 12 36 8 6 21 8 33 4 4-1 8-1 12 1l13 8-3-13c8-6 12-14 10-25-2-13-14-23-29-23S18 11 16 24z" stroke={soft} />
+        <circle cx="40" cy="36" r="2.5" fill={violet} stroke="none" />
+        <circle cx="60" cy="36" r="2.5" fill={violet} stroke="none" />
+        <circle cx="80" cy="36" r="2.5" fill={violet} stroke="none" />
+        <path d="M94 64c-2 11 2 22 11 28 8 5 19 6 29 3l11 7-2-10c6-5 9-11 8-19-2-11-12-19-26-19s-29 3-31 10z" />
+        <path d="M110 74h24M110 82h15" stroke={soft} />
+      </svg>
+    );
+  }
+  if (kind === "filters") {
+    return (
+      <svg width="180" height="110" viewBox="0 0 180 110" fill="none" stroke={violet} strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+        <path d="M22 18h96l-36 42v22l-24 12V60L22 18z" stroke={soft} />
+        <path d="M40 18l24 28M86 30l-16 18" stroke={violet} strokeWidth={1.5} />
+        <circle cx="128" cy="72" r="20" />
+        <path d="M143 87l14 14" />
+        <path d="M120 72h16M128 64v16" stroke={soft} />
+      </svg>
+    );
+  }
+  return (
+    <svg width="180" height="110" viewBox="0 0 180 110" fill="none" stroke={violet} strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <rect x="42" y="14" width="96" height="82" rx="8" stroke={soft} />
+      <path d="M42 32h96M62 14v-4M118 14v-4" stroke={soft} />
+      <path d="M58 48h20M58 60h32M58 72h26" stroke={soft} />
+      <path d="M112 62l8 8 14-16" stroke={violet} />
+      <circle cx="146" cy="86" r="14" fill="#EFE9FD" />
+      <path d="M140 86h12M146 80v12" stroke={violet} />
+    </svg>
+  );
+}
 
 // 6-step guided flow for ONE requisition — the answer to "what happens next?"
 // (shown in the requisition detail modal, not on the page itself)
@@ -28,7 +168,8 @@ const NEXT_STAGE_MEANING: Record<string, string> = {
   Contacting: "Company agreed — the requisition is booked",
   Booked: "Start shortlisting candidates for this role",
   Shortlisting: "Send candidates to the company as referrals",
-  Referred: "Close it — placed, or done with this one",
+  Referred: "Mark it Placed once the hire is confirmed",
+  Placed: "Close it — the hire is confirmed",
 };
 
 function fmtDate(d?: string) {
@@ -47,18 +188,21 @@ function waLink(v?: string) {
 function asList(v: string) {
   return v.split(",").map((s) => s.trim()).filter(Boolean);
 }
-function statusClass(s: string) {
-  return "pill " + s.toLowerCase().replace(/[^a-z]+/g, "-");
+function connPillClass(s: string) {
+  return "pill conn " + s.toLowerCase().replace(/[^a-z]+/g, "-");
 }
-// Stage category pill: New blue, Contacting amber, Booked/Shortlisting/
+function candPillClass(s: string) {
+  return "pill cand " + s.toLowerCase().replace(/[^a-z]+/g, "-");
+}
+// Stage category pill: New violet, Contacting amber, Booked/Shortlisting/
 // Referred emerald, Closed gray.
 function stagePillClass(s: string) {
-  const m: Record<string, string> = { New: "stage-new", Contacting: "stage-contacting", Booked: "stage-booked", Shortlisting: "stage-shortlisting", Referred: "stage-referred", Closed: "stage-closed" };
-  return "pill " + (m[s] || "");
+  const m: Record<string, string> = { New: "stage-new", Contacting: "stage-contacting", Booked: "stage-booked", Shortlisting: "stage-shortlisting", Referred: "stage-referred", Placed: "stage-referred", Closed: "stage-closed" };
+  return "pill status " + (m[s] || "");
 }
 function stageColor(s: string) {
-  const m: Record<string, string> = { New: "#A78BFA", Contacting: "#F59E0B", Booked: "#34D399", Shortlisting: "#34D399", Referred: "#34D399", Closed: "#9CA3AF" };
-  return m[s] || "#9CA3AF";
+  const m: Record<string, string> = { New: "#6D28D9", Contacting: "#B45309", Booked: "#047857", Shortlisting: "#047857", Referred: "#047857", Placed: "#047857", Closed: "#6B7280" };
+  return m[s] || "#6B7280";
 }
 // Company names match case-insensitively, ignoring extra spaces —
 // "BJIT", "bjit" and " BJIT " are the same company. Same rule the
@@ -76,6 +220,11 @@ function skillOverlap(a: string[], b: string[]) {
 
 async function api<T>(url: string, init?: RequestInit): Promise<T> {
   const r = await fetch(url, { ...init, headers: { "Content-Type": "application/json", ...(init?.headers || {}) } });
+  // Session expired or signed out: send the user to the sign-in page.
+  if (r.status === 401 && typeof window !== "undefined") {
+    window.location.href = "/login";
+    throw new Error("Please sign in to continue.");
+  }
   const j = await r.json();
   if (!r.ok) throw new Error(j.error || `Request failed (${r.status})`);
   return j as T;
@@ -106,6 +255,22 @@ export default function Dashboard() {
   const [loading, setLoading] = useState(true);
   const [setupMsg, setSetupMsg] = useState("");
   const [error, setError] = useState("");
+  // Signed-in user (from /api/auth/me). Admins see archive/delete,
+  // import, export and user management; Members do not.
+  const [me, setMe] = useState<SessionUserDTO | null>(null);
+  // Whether auth is enforced (from /api/auth/me). PAUSED (2026-12-08,
+  // user request): auth is off — /me returns a synthetic Admin, so the
+  // isAdmin gates below still pass (archive/delete/import/export stay
+  // available, like the old no-auth live version), but the sign-in
+  // line and the Users section are hidden. Default true until /me
+  // answers, so the enabled behaviour is the safe fallback.
+  const [authEnabled, setAuthEnabled] = useState(true);
+  const [users, setUsers] = useState<(SessionUserDTO & { isActive: boolean; createdAt: string; lastLoginAt?: string })[]>([]);
+  const [userForm, setUserForm] = useState<{ name: string; email: string; password: string; role: string } | null>(null);
+  // Shown inside the open form modal when a save fails (Phase 1: form
+  // saves used to fail silently with the modal just staying open).
+  const [formError, setFormError] = useState("");
+  const isAdmin = me?.role === "Admin";
   const [stats, setStats] = useState<StatsDTO | null>(null);
   const [reqs, setReqs] = useState<RequisitionDTO[]>([]);
   const [people, setPeople] = useState<PersonDTO[]>([]);
@@ -113,7 +278,6 @@ export default function Dashboard() {
   const [due, setDue] = useState<TouchpointDTO[]>([]);
   const [allTouch, setAllTouch] = useState<TouchpointDTO[]>([]);
   const [tasks, setTasks] = useState<TaskDTO[]>([]);
-  const [report, setReport] = useState<ReportDTO | null>(null);
   const [companies, setCompanies] = useState<CompanyDTO[]>([]);
   const [activity, setActivity] = useState<ActivityDTO[]>([]);
   const [reqSearch, setReqSearch] = useState("");
@@ -124,10 +288,41 @@ export default function Dashboard() {
   const [personCompany, setPersonCompany] = useState("");
   const [showToEstablish, setShowToEstablish] = useState(false);
   const [candStatus, setCandStatus] = useState("");
-  const [nav, setNav] = useState("dashboard");
+  // PAUSED (2026-12-08, user request): the Today view is hidden from the UI
+  // for now. Its code (the `today` memo + the nav === "today" section) is
+  // kept intact. Restore: re-add the "today" entry to the sidebar nav list,
+  // remove the TODAY_PAUSED gate on the view, and remove this redirect.
+  // (The Reports "Today" period is a separate feature and stays.)
+  const TODAY_PAUSED = true;
+  const [nav, setNavState] = useState("dashboard");
+  // Any attempt to navigate to "today" falls back to the Dashboard view.
+  const setNav = (v: string) => setNavState(TODAY_PAUSED && v === "today" ? "dashboard" : v);
   const [viewMode, setViewMode] = useState<"table" | "pipeline" | "list">("table");
   const [stageFilter, setStageFilter] = useState<string>("New");
   const [companySearch, setCompanySearch] = useState("");
+  // ---- Reports view state (new /api/reports contract) ----
+  const [reportTemplate, setReportTemplate] = useState<ReportTemplate>("daily");
+  const [reportPeriod, setReportPeriod] = useState<ReportPeriodKey>("today");
+  const [reportFrom, setReportFrom] = useState("");
+  const [reportTo, setReportTo] = useState("");
+  const [fCompany, setFCompany] = useState("");
+  const [fPerson, setFPerson] = useState("");
+  const [fSource, setFSource] = useState("");
+  const [fChannel, setFChannel] = useState("");
+  const [fStage, setFStage] = useState("");
+  const [fOutcome, setFOutcome] = useState("");
+  const [fReply, setFReply] = useState("");
+  const [fPriority, setFPriority] = useState("");
+  const [reportDrill, setReportDrill] = useState("");
+  const [reportPage, setReportPage] = useState(1);
+  const [newReport, setNewReport] = useState<NewReportData | null>(null);
+  const [reportLoading, setReportLoading] = useState(false);
+  const [reportError, setReportError] = useState("");
+  // ---- Companies: Partnered filter + relationship status editing ----
+  const [partneredOnly, setPartneredOnly] = useState(false);
+  const [relStatus, setRelStatus] = useState("New");
+  const [relSaving, setRelSaving] = useState(false);
+  const [relError, setRelError] = useState("");
 
   const [reqForm, setReqForm] = useState<Partial<RequisitionDTO> & { skillsText?: string; tagsText?: string } | null>(null);
   const [personForm, setPersonForm] = useState<Partial<PersonDTO> | null>(null);
@@ -165,6 +360,8 @@ export default function Dashboard() {
     setPersonDetail(null);
     setCompanyDetail(null);
     setImportOpen(false);
+    setUserForm(null);
+    setFormError("");
   }, []);
 
   const load = useCallback(async () => {
@@ -179,14 +376,26 @@ export default function Dashboard() {
       }
       setConfigured(true);
       if (s.stats) setStats(s.stats);
-      const [r, p, c, d, all, tk, rp, co, ac] = await Promise.all([
+      // Who is signed in? (401 here redirects to /login via api().)
+      // While auth is paused, /me returns a synthetic Admin plus
+      // authEnabled:false — the users-list fetch then 403s, which
+      // safeApi swallows quietly (users stays empty).
+      const meRes = await api<{ user?: SessionUserDTO; authEnabled?: boolean }>("/api/auth/me");
+      if (typeof meRes.authEnabled === "boolean") setAuthEnabled(meRes.authEnabled);
+      if (meRes.user) {
+        setMe(meRes.user);
+        if (meRes.user.role === "Admin") {
+          const u = await safeApi<{ items: (SessionUserDTO & { isActive: boolean; createdAt: string; lastLoginAt?: string })[] }>("/api/auth/users");
+          if (u) setUsers(u.items || []);
+        }
+      }
+      const [r, p, c, d, all, tk, co, ac] = await Promise.all([
         safeApi<{ items: RequisitionDTO[] }>("/api/requisitions"),
         safeApi<{ items: PersonDTO[] }>("/api/people"),
         safeApi<{ items: CandidateDTO[] }>("/api/candidates"),
         safeApi<{ items: TouchpointDTO[] }>("/api/touchpoints?due=true"),
         safeApi<{ items: TouchpointDTO[] }>("/api/touchpoints"),
         safeApi<{ items: TaskDTO[] }>("/api/tasks"),
-        safeApi<{ report: ReportDTO }>("/api/reports"),
         safeApi<{ items: CompanyDTO[] }>("/api/companies"),
         safeApi<{ items: ActivityDTO[] }>("/api/activity"),
       ]);
@@ -196,7 +405,6 @@ export default function Dashboard() {
       if (d) setDue(d.items || []);
       if (all) setAllTouch(all.items || []);
       if (tk) setTasks(tk.items || []);
-      if (rp) setReport(rp.report);
       if (co) setCompanies(co.items || []);
       if (ac) setActivity(ac.items || []);
       setLoading(false);
@@ -207,6 +415,30 @@ export default function Dashboard() {
   }, []);
 
   useEffect(() => { load(); }, [load]);
+
+  // Partnered toggle: ask the server for ?partnered=true when the toggle
+  // is on in the Companies view. The client-side isPartnered filter stays
+  // the source of truth for display, so the toggle still works if the
+  // backend ignores the param — and the full list is restored when
+  // leaving the Companies view, so other views (e.g. the Reports company
+  // filter) still see every company.
+  useEffect(() => {
+    if (configured !== true) return;
+    const wantPartnered = nav === "companies" && partneredOnly;
+    if (!wantPartnered && nav !== "companies" && !partneredOnly) return;
+    let cancelled = false;
+    safeApi<{ items: CompanyDTO[] }>(wantPartnered ? "/api/companies?partnered=true" : "/api/companies").then((res) => {
+      if (res && !cancelled) setCompanies(res.items || []);
+    });
+    return () => { cancelled = true; };
+  }, [partneredOnly, configured, nav]);
+
+  // Keep the company-detail relationship select in sync with the open company.
+  useEffect(() => {
+    setRelStatus(companyDetail?.relationshipStatus || "New");
+    setRelError("");
+    setRelSaving(false);
+  }, [companyDetail]);
 
   const openDetail = useCallback(async (req: RequisitionDTO) => {
     closeAllModals();
@@ -223,7 +455,7 @@ export default function Dashboard() {
       setDetailTouch(j.touchpoints || []);
       setDetailCands(j.candidates || []);
     } catch { /* detail still shows the requisition itself */ }
-  }, []);
+  }, [closeAllModals]);
 
   const openPersonDetail = useCallback(async (p: PersonDTO) => {
     closeAllModals();
@@ -260,6 +492,25 @@ export default function Dashboard() {
   function openCompanyDetail(c: CompanyDTO) {
     closeAllModals(); setReturnTo(null); setCompanyDetail(c);
   }
+  // Admin-only relationship status edit in the company detail modal.
+  // PUT accepts { relationshipStatus } (companyUpdateSchema, partial).
+  async function saveRelationship(status: string) {
+    if (!companyDetail?._id) return;
+    const prev = companyDetail.relationshipStatus || "New";
+    setRelStatus(status);
+    setRelSaving(true);
+    setRelError("");
+    try {
+      await api(`/api/companies/${companyDetail._id}`, { method: "PUT", body: JSON.stringify({ relationshipStatus: status }) });
+      setCompanyDetail({ ...companyDetail, relationshipStatus: status });
+      load();
+    } catch (err) {
+      setRelError(err instanceof Error ? err.message : "Could not save the relationship status.");
+      setRelStatus(prev);
+    } finally {
+      setRelSaving(false);
+    }
+  }
   function openImport() {
     closeAllModals(); setReturnTo(null); setImportOpen(true); setImportPreview([]); setImportResult("");
   }
@@ -288,7 +539,7 @@ export default function Dashboard() {
   // One modal at a time: Escape closes the open modal (returning to the
   // detail it came from, if any), and the page behind a modal can't scroll.
   // The scroll lock is always released when the last modal closes.
-  const anyModalOpen = !!(reqForm || personForm || candForm || tpForm || detail || personDetail || companyDetail || importOpen);
+  const anyModalOpen = !!(reqForm || personForm || candForm || tpForm || detail || personDetail || companyDetail || importOpen || userForm);
   useEffect(() => {
     if (!anyModalOpen) return;
     const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") closeTopModal(); };
@@ -340,13 +591,29 @@ export default function Dashboard() {
     const cand = candidates.find((c) => c.requisitionId === req._id && c.status === "Shortlisted")
       || candidates.find((c) => c.requisitionId === req._id);
     if (!cand) { openCandForm({ status: "Shortlisted", requisitionId: req._id }); return; }
-    await api(`/api/candidates/${cand._id}`, { method: "PUT", body: JSON.stringify({ status: "Sent as Referral" }) });
-    await moveStage(req, "Referred");
+    try {
+      await api(`/api/candidates/${cand._id}`, { method: "PUT", body: JSON.stringify({ status: "Sent as Referral" }) });
+      await moveStage(req, "Referred");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not send the referral.");
+    }
   }
 
   async function moveStage(req: RequisitionDTO, status: string) {
-    await api(`/api/requisitions/${req._id}`, { method: "PUT", body: JSON.stringify({ status }) });
-    load(); if (detail?._id === req._id) openDetail({ ...req, status });
+    // Closing a requisition requires a reason (Phase 1 rule) — ask for it
+    // here so the "Move to next stage" button keeps working at the last step.
+    let closeReason: string | undefined;
+    if (status === "Closed") {
+      const reason = window.prompt("Why is this requisition closing? (e.g. role filled elsewhere, hiring frozen)");
+      if (!reason || !reason.trim()) return;
+      closeReason = reason.trim();
+    }
+    try {
+      await api(`/api/requisitions/${req._id}`, { method: "PUT", body: JSON.stringify({ status, ...(closeReason ? { closeReason } : {}) }) });
+      load(); if (detail?._id === req._id) openDetail({ ...req, status });
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not move the requisition.");
+    }
   }
   function nextStageOf(status: string) {
     const i = STAGES.indexOf(status);
@@ -406,14 +673,221 @@ export default function Dashboard() {
     return true;
   }), [candidates, candStatus, candSearch]);
 
-  const filteredCompanies = useMemo(() => companies.filter((c) =>
-    !companySearch || c.company.toLowerCase().includes(companySearch.toLowerCase())
-  ), [companies, companySearch]);
+  // Partnered = relationshipStatus "Active Partner" OR at least one
+  // requisition in Booked / Shortlisting / Referred / Placed.
+  const isPartnered = useCallback((c: CompanyDTO) => {
+    // The API now sends a computed `partnered` flag; fall back to the
+    // same rule client-side if it is missing.
+    if (typeof c.partnered === "boolean") return c.partnered;
+    if ((c.relationshipStatus || "") === "Active Partner") return true;
+    return (c.requisitionList || []).some((r) => PARTNER_STAGES.includes(r.status));
+  }, []);
+  const partneredCount = useMemo(() => companies.filter(isPartnered).length, [companies, isPartnered]);
+  const filteredCompanies = useMemo(() => companies.filter((c) => {
+    if (partneredOnly && !isPartnered(c)) return false;
+    if (companySearch && !c.company.toLowerCase().includes(companySearch.toLowerCase())) return false;
+    return true;
+  }), [companies, companySearch, partneredOnly, isPartnered]);
 
   const companiesList = useMemo(() => [...new Set(people.map((p) => p.company))].sort(), [people]);
   const reqById = useMemo(() => Object.fromEntries(reqs.map((r) => [r._id, r])), [reqs]);
   const personById = useMemo(() => Object.fromEntries(people.map((p) => [p._id, p])), [people]);
   const toEstablish = useMemo(() => people.filter((p) => ["To Find", "To Contact", "Connecting"].includes(p.connectionStatus)), [people]);
+
+  const companyById = useMemo(() => Object.fromEntries(companies.filter((c) => c._id).map((c) => [c._id as string, c])), [companies]);
+  // Company card extras — from the new /api/companies fields when present
+  // (lastTouchAt / referrals / openRequisitions), otherwise computed from
+  // the already-loaded lists so the cards never show "—" for data we have.
+  function companyLastTouch(c: CompanyDTO): string {
+    return c.lastTouchAt || c.latestActivity || "";
+  }
+  function companyOpenReqs(c: CompanyDTO): number {
+    if (typeof c.openRequisitions === "number") return c.openRequisitions;
+    // Backend definition: requisitions in New / Contacting / Booked / Shortlisting.
+    return (c.requisitionList || []).filter((r) => ["New", "Contacting", "Booked", "Shortlisting"].includes(r.status)).length;
+  }
+  function companyReferrals(c: CompanyDTO): number {
+    if (typeof c.referrals === "number") return c.referrals;
+    const ids = new Set((c.requisitionList || []).map((r) => r._id));
+    return candidates.filter((cand) => cand.requisitionId && ids.has(cand.requisitionId) && ["Sent as Referral", "Placed"].includes(cand.status)).length;
+  }
+
+  // ---- Reports: query, fetch, export, drill-down ----
+  const reportParams = useCallback((opts: { withDrill: boolean; pageNum: number }) => {
+    const p = new URLSearchParams();
+    p.set("template", reportTemplate);
+    p.set("period", reportPeriod);
+    if (reportPeriod === "custom") {
+      if (reportFrom) p.set("from", reportFrom);
+      if (reportTo) p.set("to", reportTo);
+    }
+    if (fCompany) p.set("company", fCompany);
+    if (fPerson) p.set("person", fPerson);
+    if (fSource) p.set("source", fSource);
+    if (fChannel) p.set("channel", fChannel);
+    if (fStage) p.set("stage", fStage);
+    if (fOutcome) p.set("outcome", fOutcome);
+    if (fReply) p.set("replyStatus", fReply);
+    if (fPriority) p.set("priority", fPriority);
+    if (opts.withDrill && reportDrill) p.set("drilldown", reportDrill);
+    p.set("page", String(opts.pageNum));
+    p.set("limit", "20");
+    return p;
+  }, [reportTemplate, reportPeriod, reportFrom, reportTo, fCompany, fPerson, fSource, fChannel, fStage, fOutcome, fReply, fPriority, reportDrill]);
+
+  // Refetch whenever the report, period, any filter, the drill-down or
+  // the page changes. api() redirects to /login on 401, as elsewhere.
+  useEffect(() => {
+    if (nav !== "reports" || configured !== true) return;
+    let cancelled = false;
+    setReportLoading(true);
+    setReportError("");
+    api<{ configured?: boolean; report?: NewReportData }>(`/api/reports?${reportParams({ withDrill: true, pageNum: reportPage }).toString()}`)
+      .then((j) => { if (!cancelled) setNewReport(j.report || null); })
+      .catch((e) => { if (!cancelled) { setReportError(e instanceof Error ? e.message : "Could not load the report."); setNewReport(null); } })
+      .finally(() => { if (!cancelled) setReportLoading(false); });
+    return () => { cancelled = true; };
+  }, [nav, configured, reportParams, reportPage]);
+
+  // Export keeps template + period + filters, but never the drill-down
+  // or the page — an export is the whole report, not one page of records.
+  function exportUrl(format: "xlsx" | "csv") {
+    const p = reportParams({ withDrill: false, pageNum: 1 });
+    p.delete("page");
+    p.delete("limit");
+    p.set("format", format);
+    return `/api/reports?${p.toString()}`;
+  }
+  function changeTemplate(t: ReportTemplate) {
+    setReportTemplate(t);
+    setReportPeriod(TEMPLATE_PERIOD[t]);
+    setReportDrill("");
+    setReportPage(1);
+  }
+  function changePeriod(k: ReportPeriodKey) {
+    setReportPeriod(k);
+    setReportPage(1);
+  }
+  function clearReportFilters() {
+    setFCompany(""); setFPerson(""); setFSource(""); setFChannel("");
+    setFStage(""); setFOutcome(""); setFReply(""); setFPriority("");
+    setReportDrill(""); setReportPage(1);
+  }
+  const reportChips: { key: string; label: string; clear: () => void }[] = [
+    ...(fCompany ? [{ key: "company", label: `Company: ${companyById[fCompany]?.company || fCompany}`, clear: () => { setFCompany(""); setReportPage(1); } }] : []),
+    ...(fPerson ? [{ key: "person", label: `Person: ${personById[fPerson]?.name || fPerson}`, clear: () => { setFPerson(""); setReportPage(1); } }] : []),
+    ...(fSource ? [{ key: "source", label: `Source: ${fSource}`, clear: () => { setFSource(""); setReportPage(1); } }] : []),
+    ...(fChannel ? [{ key: "channel", label: `Channel: ${fChannel}`, clear: () => { setFChannel(""); setReportPage(1); } }] : []),
+    ...(fStage ? [{ key: "stage", label: `Stage: ${fStage}`, clear: () => { setFStage(""); setReportPage(1); } }] : []),
+    ...(fOutcome ? [{ key: "outcome", label: `Outcome: ${fOutcome}`, clear: () => { setFOutcome(""); setReportPage(1); } }] : []),
+    ...(fReply ? [{ key: "reply", label: `Reply: ${fReply}`, clear: () => { setFReply(""); setReportPage(1); } }] : []),
+    ...(fPriority ? [{ key: "priority", label: `Priority: ${fPriority}`, clear: () => { setFPriority(""); setReportPage(1); } }] : []),
+  ];
+  const hasReportFilters = reportChips.length > 0;
+  const outcomeOptions = useMemo(() => [...new Set(allTouch.map((t) => t.outcome || "").filter(Boolean))].sort(), [allTouch]);
+
+  // ---- Reports: KPI cards, records columns, cohort, trend ----
+  const kpis = newReport?.kpis;
+  const stageMoves = kpis?.stageMovements || {};
+  const kpiDefs: { key: string; label: string; value: number }[] = [
+    { key: "meaningfulConversations", label: "People talked to", value: numOr(kpis?.meaningfulConversations) },
+    { key: "outreachAttempts", label: "Outreach attempts", value: numOr(kpis?.outreachAttempts) },
+    { key: "uniquePeopleContacted", label: "Unique people", value: numOr(kpis?.uniquePeopleContacted) },
+    { key: "uniqueCompaniesContacted", label: "Unique companies", value: numOr(kpis?.uniqueCompaniesContacted) },
+    { key: "requisitionsCollected", label: "Requisitions collected", value: numOr(kpis?.requisitionsCollected) },
+    { key: "stageMovements:Booked", label: "Booked", value: numOr(stageMoves.Booked) },
+    { key: "referralsSent", label: "Referrals sent", value: numOr(kpis?.referralsSent) },
+    { key: "shortlisted", label: "Shortlisted", value: numOr(kpis?.shortlisted) },
+    { key: "interviews", label: "Interviews", value: numOr(kpis?.interviews) },
+    { key: "offers", label: "Offers", value: numOr(kpis?.offers) },
+    { key: "hires", label: "Hires", value: numOr(kpis?.hires) },
+    { key: "followUpsDue", label: "Follow-ups due", value: numOr(kpis?.followUpsDue) },
+    { key: "followUpsOverdue", label: "Overdue", value: numOr(kpis?.followUpsOverdue) },
+    { key: "followUpsCompleted", label: "Completed", value: numOr(kpis?.followUpsCompleted) },
+  ];
+  const drillLabel = reportDrill
+    ? (kpiDefs.find((k) => k.key === reportDrill)?.label || (reportDrill.startsWith("stageMovements:") ? `Stage: ${reportDrill.split(":")[1]}` : reportDrill))
+    : "";
+  function recPersonName(r: ReportRecord): string {
+    const direct = recStr(r, "personName", "person", "contactName", "contactPerson");
+    if (direct !== "—") return direct;
+    const pid = typeof r.personId === "string" ? r.personId : "";
+    return (pid && personById[pid]?.name) || "—";
+  }
+  function recCompanyName(r: ReportRecord): string {
+    const direct = recStr(r, "companyName", "company", "companyLabel");
+    if (direct !== "—") return direct;
+    const cid = typeof r.companyId === "string" ? r.companyId : "";
+    return (cid && companyById[cid]?.company) || "—";
+  }
+  function recCandidateName(r: ReportRecord): string {
+    const direct = recStr(r, "candidateName", "candidate", "candidateLabel");
+    if (direct !== "—") return direct;
+    const cid = typeof r.candidateId === "string" ? r.candidateId : "";
+    const cand = cid ? candidates.find((c) => c._id === cid) : undefined;
+    return cand?.name || "—";
+  }
+  type RecCol = { label: string; get: (r: ReportRecord) => string };
+  function recordColumnsFor(key: string): RecCol[] {
+    const touchCols: RecCol[] = [
+      { label: "Date", get: (r) => recDate(r, "date", "occurredAt", "createdAt") },
+      { label: "Type", get: (r) => recStr(r, "type", "channel") },
+      { label: "Person", get: (r) => recPersonName(r) },
+      { label: "Company", get: (r) => recCompanyName(r) },
+      { label: "Outcome", get: (r) => recStr(r, "outcome") },
+      { label: "Reply status", get: (r) => recStr(r, "replyStatus") },
+      { label: "Notes", get: (r) => recStr(r, "notes", "summary", "details") },
+    ];
+    const reqCols: RecCol[] = [
+      { label: "Company", get: (r) => recCompanyName(r) },
+      { label: "Role", get: (r) => recStr(r, "role", "title") },
+      { label: "Source", get: (r) => recStr(r, "source") },
+      { label: "Stage", get: (r) => recStr(r, "status", "stage") },
+      { label: "Received", get: (r) => recDate(r, "receivedDate", "collectedAt", "createdAt") },
+      { label: "Priority", get: (r) => recStr(r, "priority") },
+    ];
+    const referralCols: RecCol[] = [
+      { label: "Candidate", get: (r) => recCandidateName(r) },
+      { label: "Company", get: (r) => recCompanyName(r) },
+      { label: "Role", get: (r) => recStr(r, "role", "title") },
+      { label: "Status", get: (r) => recStr(r, "status", "submissionStatus") },
+      { label: "Date", get: (r) => recDate(r, "referredAt", "date", "createdAt") },
+    ];
+    if (key === "uniquePeopleContacted") return [
+      { label: "Name", get: (r) => recStr(r, "name", "personName", "person") },
+      { label: "Company", get: (r) => recCompanyName(r) },
+      { label: "Role", get: (r) => recStr(r, "role") },
+      { label: "Status", get: (r) => recStr(r, "connectionStatus", "status") },
+      { label: "Last contact", get: (r) => recDate(r, "lastContactedAt", "lastTouchAt", "date") },
+    ];
+    if (key === "uniqueCompaniesContacted") return [
+      { label: "Company", get: (r) => recStr(r, "name", "company", "companyName") },
+      { label: "Contacts", get: (r) => recStr(r, "people", "contacts") },
+      { label: "Requisitions", get: (r) => recStr(r, "requisitions") },
+      { label: "Referrals", get: (r) => recStr(r, "referrals") },
+    ];
+    if (key === "requisitionsCollected" || key.startsWith("stageMovements:")) return reqCols;
+    if (key === "referralsSent" || key === "interviews" || key === "offers" || key === "hires") return referralCols;
+    if (key === "outreachAttempts" || key === "meaningfulConversations" || key === "followUpsDue" || key === "followUpsOverdue" || key === "followUpsCompleted") return touchCols;
+    return [
+      { label: "Date", get: (r) => recDate(r, "date", "occurredAt", "createdAt") },
+      { label: "Activity", get: (r) => recStr(r, "action", "type", "label", "title") },
+      { label: "Details", get: (r) => recStr(r, "entityLabel", "details", "notes", "summary") },
+      { label: "By", get: (r) => recStr(r, "actorName", "actor") },
+    ];
+  }
+  const recCols = recordColumnsFor(reportDrill);
+  const trend = newReport?.trend || [];
+  const trendMax = Math.max(1, ...trend.map((t) => numOr(t.outreachAttempts)));
+  const cohort = newReport?.cohortConversion;
+  const records = newReport?.records || [];
+  const totalRecords = numOr(newReport?.totalRecords, records.length);
+  const reportLimit = numOr(newReport?.limit, 20);
+  const totalPages = Math.max(1, Math.ceil(totalRecords / reportLimit));
+  const reportEmptyKind: "conversations" | "records" | "filters" =
+    hasReportFilters ? "filters"
+    : (numOr(kpis?.meaningfulConversations) === 0 && numOr(kpis?.outreachAttempts) === 0) ? "conversations"
+    : "records";
 
   // Requisitions stuck at Step 2: a New requisition with no contact person
   // found yet for the company — these must shout at the top of the dashboard.
@@ -445,52 +919,114 @@ export default function Dashboard() {
   async function saveReq(e: React.FormEvent) {
     e.preventDefault();
     if (!reqForm) return;
-    const payload = { ...reqForm, skills: asList(reqForm.skillsText || (reqForm.skills || []).join(", ")), tags: asList(reqForm.tagsText || (reqForm.tags || []).join(", ")) };
-    delete (payload as Record<string, unknown>).skillsText;
-    delete (payload as Record<string, unknown>).tagsText;
-    if (reqForm._id) await api(`/api/requisitions/${reqForm._id}`, { method: "PUT", body: JSON.stringify(payload) });
-    else await api("/api/requisitions", { method: "POST", body: JSON.stringify(payload) });
-    setReqForm(null); load(); returnAfterSave(payload as RequisitionDTO);
+    setFormError("");
+    try {
+      const payload = { ...reqForm, skills: asList(reqForm.skillsText || (reqForm.skills || []).join(", ")), tags: asList(reqForm.tagsText || (reqForm.tags || []).join(", ")) };
+      delete (payload as Record<string, unknown>).skillsText;
+      delete (payload as Record<string, unknown>).tagsText;
+      if (reqForm._id) await api(`/api/requisitions/${reqForm._id}`, { method: "PUT", body: JSON.stringify(payload) });
+      else await api("/api/requisitions", { method: "POST", body: JSON.stringify(payload) });
+      setReqForm(null); load(); returnAfterSave(payload as RequisitionDTO);
+    } catch (err) {
+      setFormError(err instanceof Error ? err.message : "Could not save the requisition. Please try again.");
+    }
   }
   async function savePerson(e: React.FormEvent) {
     e.preventDefault();
     if (!personForm) return;
-    if (personForm._id) await api(`/api/people/${personForm._id}`, { method: "PUT", body: JSON.stringify(personForm) });
-    else await api("/api/people", { method: "POST", body: JSON.stringify(personForm) });
-    setPersonForm(null); load(); returnAfterSave();
+    setFormError("");
+    try {
+      if (personForm._id) await api(`/api/people/${personForm._id}`, { method: "PUT", body: JSON.stringify(personForm) });
+      else await api("/api/people", { method: "POST", body: JSON.stringify(personForm) });
+      setPersonForm(null); load(); returnAfterSave();
+    } catch (err) {
+      setFormError(err instanceof Error ? err.message : "Could not save the person. Please try again.");
+    }
   }
   async function saveCand(e: React.FormEvent) {
     e.preventDefault();
     if (!candForm) return;
-    const payload = { ...candForm, skills: asList(candForm.skillsText || (candForm.skills || []).join(", ")) };
-    delete (payload as Record<string, unknown>).skillsText;
-    if (candForm._id) await api(`/api/candidates/${candForm._id}`, { method: "PUT", body: JSON.stringify(payload) });
-    else await api("/api/candidates", { method: "POST", body: JSON.stringify(payload) });
-    setCandForm(null); load(); returnAfterSave();
+    setFormError("");
+    try {
+      const payload = { ...candForm, skills: asList(candForm.skillsText || (candForm.skills || []).join(", ")) };
+      delete (payload as Record<string, unknown>).skillsText;
+      if (candForm._id) await api(`/api/candidates/${candForm._id}`, { method: "PUT", body: JSON.stringify(payload) });
+      else await api("/api/candidates", { method: "POST", body: JSON.stringify(payload) });
+      setCandForm(null); load(); returnAfterSave();
+    } catch (err) {
+      setFormError(err instanceof Error ? err.message : "Could not save the candidate. Please try again.");
+    }
   }
   async function saveTouchpoint(e: React.FormEvent) {
     e.preventDefault();
     if (!tpForm) return;
-    const payload = { ...tpForm, personId: tpForm.personId || undefined, requisitionId: tpForm.requisitionId || undefined, nextFollowUpDate: tpForm.nextFollowUpDate || undefined };
-    if (tpForm._id) await api(`/api/touchpoints/${tpForm._id}`, { method: "PUT", body: JSON.stringify(payload) });
-    else await api("/api/touchpoints", { method: "POST", body: JSON.stringify(payload) });
-    setTpForm(null); load(); returnAfterSave();
+    setFormError("");
+    try {
+      const payload = { ...tpForm, personId: tpForm.personId || undefined, requisitionId: tpForm.requisitionId || undefined, nextFollowUpDate: tpForm.nextFollowUpDate || undefined };
+      if (tpForm._id) await api(`/api/touchpoints/${tpForm._id}`, { method: "PUT", body: JSON.stringify(payload) });
+      else await api("/api/touchpoints", { method: "POST", body: JSON.stringify(payload) });
+      setTpForm(null); load(); returnAfterSave();
+    } catch (err) {
+      setFormError(err instanceof Error ? err.message : "Could not save the note. Please try again.");
+    }
   }
   async function saveTask(e: React.FormEvent) {
     e.preventDefault();
     if (!taskForm || !taskForm.title.trim()) return;
-    const rel = reqs.find((r) => r._id === taskForm.relatedId);
-    await api("/api/tasks", { method: "POST", body: JSON.stringify({ title: taskForm.title.trim(), priority: taskForm.priority, dueDate: taskForm.dueDate || undefined, assignedTo: taskForm.assignedTo || undefined, relatedType: rel ? "requisition" : "general", relatedId: rel ? rel._id : undefined, relatedLabel: rel ? `${rel.company} · ${rel.role}` : undefined }) });
-    setTaskForm(null); load();
+    setFormError("");
+    try {
+      const rel = reqs.find((r) => r._id === taskForm.relatedId);
+      await api("/api/tasks", { method: "POST", body: JSON.stringify({ title: taskForm.title.trim(), priority: taskForm.priority, dueDate: taskForm.dueDate || undefined, assignedTo: taskForm.assignedTo || undefined, relatedType: rel ? "requisition" : "general", relatedId: rel ? rel._id : undefined, relatedLabel: rel ? `${rel.company} · ${rel.role}` : undefined }) });
+      setTaskForm(null); load();
+    } catch (err) {
+      setFormError(err instanceof Error ? err.message : "Could not save the task. Please try again.");
+    }
   }
   async function toggleTask(t: TaskDTO) {
-    await api(`/api/tasks/${t._id}`, { method: "PUT", body: JSON.stringify({ done: !t.done }) });
-    load();
+    try {
+      await api(`/api/tasks/${t._id}`, { method: "PUT", body: JSON.stringify({ done: !t.done }) });
+      load();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not update the task.");
+    }
   }
+  // Archive, not delete: the record is hidden but restorable by an Admin,
+  // and its history (notes, links) stays intact.
   async function remove(kind: "requisitions" | "people" | "candidates" | "tasks" | "touchpoints", id: string) {
-    if (!confirm("Delete this record? This cannot be undone.")) return;
-    await api(`/api/${kind}/${id}`, { method: "DELETE" });
-    load(); if (kind === "requisitions") setDetail(null);
+    if (!isAdmin) return;
+    if (!confirm("Archive this record? It will be hidden, but an Admin can restore it later.")) return;
+    try {
+      await api(`/api/${kind}/${id}`, { method: "DELETE" });
+      load(); if (kind === "requisitions") setDetail(null);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not archive the record.");
+    }
+  }
+  async function saveUser(e: React.FormEvent) {
+    e.preventDefault();
+    if (!userForm) return;
+    setFormError("");
+    try {
+      await api("/api/auth/users", { method: "POST", body: JSON.stringify(userForm) });
+      setUserForm(null); load();
+    } catch (err) {
+      setFormError(err instanceof Error ? err.message : "Could not create the user. Please try again.");
+    }
+  }
+  async function setUserActive(id: string, isActive: boolean) {
+    try {
+      await api(`/api/auth/users/${id}`, { method: "PATCH", body: JSON.stringify({ isActive }) });
+      load();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not update the user.");
+    }
+  }
+  async function logout() {
+    try {
+      await fetch("/api/auth/logout", { method: "POST" });
+    } finally {
+      window.location.href = "/login";
+    }
   }
   function scrollTo(id: string) {
     document.getElementById(id)?.scrollIntoView({ behavior: "smooth" });
@@ -531,32 +1067,25 @@ export default function Dashboard() {
     setImportResult("");
   }
   async function runImport() {
-    const j = await api<{ imported: number; errors: string[] }>("/api/import", { method: "POST", body: JSON.stringify({ kind: importKind, rows: importPreview }) });
-    setImportResult(`Imported ${j.imported} ${importKind}. ${j.errors.length ? "Errors: " + j.errors.slice(0, 5).join(" | ") : ""}`);
-    setImportPreview([]);
-    load();
+    try {
+      const j = await api<{ imported: number; errors: string[] }>("/api/import", { method: "POST", body: JSON.stringify({ kind: importKind, rows: importPreview }) });
+      setImportResult(`Imported ${j.imported} ${importKind}. ${j.errors.length ? "Errors: " + j.errors.slice(0, 5).join(" | ") : ""}`);
+      setImportPreview([]);
+      load();
+    } catch (err) {
+      setImportResult(err instanceof Error ? `Import failed: ${err.message}` : "Import failed. Please try again.");
+    }
   }
-
-  const reportMax = report ? Math.max(1, ...Object.values(report.bySource || {}), ...Object.values(report.byStage || {})) : 1;
-  const monthMax = report ? Math.max(1, ...(report.monthly || []).map((m) => m.requisitions)) : 1;
-  // Conversion numbers are always present from the API, but guard anyway —
-  // a missing value must never render as NaN in a bar width.
-  const conv = report?.conversion || { newCount: 0, booked: 0, referred: 0, placed: 0, newToBookedPct: 0, bookedToReferredPct: 0, referredToPlacedPct: 0 };
 
   return (
     <div className="shell">
       <aside className="sidebar">
-        <div className="brand">
-          <span className="brandmark">PR</span>
-          <div>
-            <b>PR Partner</b>
-            <span>Relation Management</span>
-          </div>
-        </div>
+        <BrandLockup />
         <nav className="sidenav">
           {[
             { id: "dashboard", label: "Dashboard", icon: "grid" as const },
-            { id: "today", label: "Today", icon: "calendar" as const },
+            // PAUSED: Today entry removed 2026-12-08 (user request). Restore by re-adding:
+            // { id: "today", label: "Today", icon: "calendar" as const },
             { id: "requisitions", label: "Requisitions", icon: "briefcase" as const },
             { id: "people", label: "People", icon: "users" as const },
             { id: "candidates", label: "Candidates", icon: "person" as const },
@@ -565,13 +1094,19 @@ export default function Dashboard() {
           ].map((n) => (
             <button key={n.id} className={nav === n.id ? "navitem active" : "navitem"} onClick={() => { setNav(n.id); window.scrollTo({ top: 0 }); }}>
               <span className="navlabel"><Icon name={n.icon} size={16} />{n.label}</span>
-              {n.id === "today" && (today.overdue.length + today.dueToday.length > 0) && <span className="navcount">{today.overdue.length + today.dueToday.length}</span>}
               {n.id === "requisitions" && needsContact.length > 0 && <span className="navcount">{needsContact.length}</span>}
             </button>
           ))}
         </nav>
-        <button className="btn" style={{ width: "100%" }} onClick={() => openReqForm({ source: "Facebook", status: "New", priority: "Medium", headcount: 1, receivedDate: new Date().toISOString().slice(0, 10) })}>+ New requisition</button>
-        <button className="btn secondary" style={{ width: "100%", marginTop: 8 }} onClick={openImport}>Import CSV</button>
+        <button className="btn" onClick={() => openReqForm({ source: "Facebook", status: "New", priority: "Medium", headcount: 1, receivedDate: new Date().toISOString().slice(0, 10) })}>+ New requisition</button>
+        {isAdmin && <button className="btn secondary" onClick={openImport}>Import CSV</button>}
+        {authEnabled && me && (
+          <div className="meta" style={{ marginTop: 8 }}>
+            Signed in as {me.name} ({me.role})
+            {" · "}
+            <button className="linkbtn" onClick={logout}>Sign out</button>
+          </div>
+        )}
         <div className="sidefoot">
           <span>{reqs.length} requisitions · {people.length} people</span>
         </div>
@@ -589,7 +1124,7 @@ export default function Dashboard() {
         <div>
           <div className="kicker">PR · Partner Relation Management</div>
           <h1>Hi, welcome back</h1>
-          <p className="hero-sub" style={{ marginTop: 8 }}>Here&rsquo;s what needs your attention today.</p>
+          <p className="hero-sub">Here&rsquo;s what needs your attention today.</p>
         </div>
         <div className="headsearch">
           <input placeholder="Search company, role, skill…" value={reqSearch} onChange={(e) => setReqSearch(e.target.value)} />
@@ -616,13 +1151,13 @@ export default function Dashboard() {
 
       <div className="stagecards four">
         {["New", "Contacting", "Booked", "Referred"].map((stage) => (
-          <div className="stagecard" key={stage}>
+          <div className={stage === "New" ? "stagecard grad" : "stagecard"} key={stage}>
             <div className="n">{reqs.filter((r) => r.status === stage).length}</div>
-            <div className="l">{stage}{stage === "Referred" ? ` · Placed ${stats?.placed ?? 0}` : ""}</div>
+            <div className="l">{stage}</div>
           </div>
         ))}
       </div>
-      <p className="meta" style={{ margin: "-8px 0 20px" }}>Shortlisting {reqs.filter((r) => r.status === "Shortlisting").length} · Closed {reqs.filter((r) => r.status === "Closed").length} · {people.length} people · {candidates.length} candidates</p>
+      <p className="summaryline">Shortlisting {reqs.filter((r) => r.status === "Shortlisting").length} · Closed {reqs.filter((r) => r.status === "Closed").length} · Placed {stats?.placed ?? 0} · {people.length} people · {candidates.length} candidates</p>
 
       {configured === false && (
         <div className="setup">
@@ -659,11 +1194,41 @@ export default function Dashboard() {
           })}
         </div>
       </section>
+
+      {/* ---- USERS — Admin only, and only while auth is enabled ---- */}
+      {isAdmin && authEnabled && (
+        <section className="card">
+          <div className="sectionhead">
+            <div>
+              <h2>Users</h2>
+              <p className="sub">Who can sign in. Admins can do everything; Members can create and update records but cannot archive, import, export, or manage users.</p>
+            </div>
+            <button className="btn" onClick={() => { closeAllModals(); setUserForm({ name: "", email: "", password: "", role: "Member" }); }}>+ Add user</button>
+          </div>
+          {users.length === 0 && <p className="empty">No users yet.</p>}
+          {users.map((u) => (
+            <div key={u.id} className="recentrow">
+              <div>
+                <b>{u.name}</b>
+                <div className="meta">{u.email} · {u.role}{u.isActive ? "" : " · deactivated"}{u.lastLoginAt ? ` · Last sign-in ${fmtDate(u.lastLoginAt)}` : ""}</div>
+              </div>
+              {u.id !== me?.id && (
+                <button className="linkbtn" onClick={() => setUserActive(u.id, !u.isActive)}>
+                  {u.isActive ? "Deactivate" : "Reactivate"}
+                </button>
+              )}
+            </div>
+          ))}
+        </section>
+      )}
         </>
       )}
 
       {/* ---- TODAY — its own view ---- */}
-      {nav === "today" && (
+      {/* PAUSED (2026-12-08, user request): Today view hidden from the UI for now.
+          Code kept intact below; restore by re-adding the sidebar nav entry and
+          removing this TODAY_PAUSED gate (and the setNav redirect above). */}
+      {!TODAY_PAUSED && nav === "today" && (
         <section className="card anchor" id="today">
           <div className="sectionhead">
             <div>
@@ -713,7 +1278,8 @@ export default function Dashboard() {
           </div>
 
           {/* To-do list */}
-          <h3 style={{ marginTop: 18 }}>To-do list</h3>
+          <h3 style={{ marginTop: 16 }}>To-do list</h3>
+          {formError && taskForm && <p className="formerror" role="alert">{formError}</p>}
           {taskForm && (
             <form onSubmit={saveTask} className="taskform">
               <input required placeholder="What needs doing? e.g. Call HR at Acme" value={taskForm.title} onChange={(e) => setTaskForm({ ...taskForm, title: e.target.value })} />
@@ -733,11 +1299,11 @@ export default function Dashboard() {
             <div key={t._id} className="taskrow">
               <input type="checkbox" checked={t.done} onChange={() => toggleTask(t)} aria-label={`Mark done: ${t.title}`} />
               <span className={t.done ? "taskdone" : ""}><b>{t.title}</b></span>
-              <span className={`pill ${t.priority === "High" ? "high" : t.priority === "Low" ? "low" : "medium"}`}>{t.priority}</span>
+              <span className={`pill priority ${t.priority === "High" ? "high" : t.priority === "Low" ? "low" : "medium"}`}>{t.priority}</span>
               <span className="meta">{t.dueDate ? `Due ${fmtDate(t.dueDate)}` : "No due date"}</span>
               {t.assignedTo && <span className="meta">→ {t.assignedTo}</span>}
               {t.relatedLabel && <span className="meta">{t.relatedLabel}</span>}
-              <button className="linkbtn" onClick={() => remove("tasks", t._id)}>Delete</button>
+              {isAdmin && <button className="linkbtn" onClick={() => remove("tasks", t._id)}>Delete</button>}
             </div>
           ))}
           {tasks.filter((t) => t.done).slice(0, 5).map((t) => (
@@ -748,7 +1314,7 @@ export default function Dashboard() {
             </div>
           ))}
           {due.length > 0 && (
-            <p className="meta" style={{ marginTop: 10 }}>{due.length} follow-up(s) due overall — see the columns above.</p>
+            <p className="meta" style={{ marginTop: 8 }}>{due.length} overdue follow-up(s) — see the columns above.</p>
           )}
         </section>
       )}
@@ -759,80 +1325,224 @@ export default function Dashboard() {
           <div className="sectionhead">
             <div>
               <h2>Reports</h2>
-              <p className="sub">Weekly / monthly summary, sources, conversion and placements — from live MongoDB data.</p>
+              <p className="sub">What did you do — people talked to, requisitions in, booked, resumes shortlisted. Pick a report, a period and filters; click any number to see the records behind it.</p>
             </div>
-            <div style={{ display: "flex", gap: 8 }}>
-              <a className="btn secondary" href="/api/reports?format=csv">Download CSV</a>
+            <div className="reportactions">
+              {isAdmin && (
+                <>
+                  <a className="btn secondary" href={exportUrl("xlsx")}>Download Excel (.xlsx)</a>
+                  <a className="btn secondary" href={exportUrl("csv")}>Download CSV</a>
+                </>
+              )}
               <button className="btn" onClick={() => window.print()}>Print report</button>
             </div>
           </div>
-          {!report && <p className="empty">No report data yet — add requisitions and candidates first.</p>}
-          {report && (
-            <>
-              <h3>Conversion — New → Booked → Referred → Placed</h3>
-              <div className="funnel">
-                {[
-                  { label: "New requisitions", n: conv.newCount, pct: 100 },
-                  { label: "Booked", n: conv.booked, pct: conv.newToBookedPct || 0 },
-                  { label: "Referred", n: conv.referred, pct: conv.bookedToReferredPct || 0 },
-                  { label: "Placed", n: conv.placed, pct: conv.referredToPlacedPct || 0 },
-                ].map((s) => (
-                  <div key={s.label} className="funnelrow">
-                    <span className="funnellabel">{s.label} · {s.n}</span>
-                    <div className="bar"><div className="barfill" style={{ width: `${Math.max(s.pct, 2)}%` }} /></div>
-                    <span className="meta">{s.pct}%</span>
+
+          {/* (b) Report selector */}
+          <div className="reporttabs" role="tablist" aria-label="Report type">
+            {REPORT_TEMPLATES.map((t) => (
+              <button key={t.id} type="button" role="tab" aria-selected={reportTemplate === t.id} className={reportTemplate === t.id ? "reporttab active" : "reporttab"} onClick={() => changeTemplate(t.id)}>{t.label}</button>
+            ))}
+          </div>
+
+          {/* (c) Period + filter bar */}
+          <div className="reportfilters">
+            <div className="reportfilterrow">
+              <div className="reportfield">
+                <label htmlFor="report-period">Period</label>
+                <select id="report-period" value={reportPeriod} onChange={(e) => changePeriod(e.target.value as ReportPeriodKey)}>
+                  {PERIOD_OPTIONS.map((p) => <option key={p.id} value={p.id}>{p.label}</option>)}
+                </select>
+              </div>
+              {reportPeriod === "custom" && (
+                <>
+                  <div className="reportfield">
+                    <label htmlFor="report-from">From</label>
+                    <input id="report-from" type="date" value={reportFrom} onChange={(e) => { setReportFrom(e.target.value); setReportPage(1); }} />
                   </div>
+                  <div className="reportfield">
+                    <label htmlFor="report-to">To</label>
+                    <input id="report-to" type="date" value={reportTo} onChange={(e) => { setReportTo(e.target.value); setReportPage(1); }} />
+                  </div>
+                </>
+              )}
+            </div>
+            <div className="reportfilterrow">
+              <div className="reportfield">
+                <label htmlFor="report-company">Company</label>
+                <select id="report-company" value={fCompany} onChange={(e) => { setFCompany(e.target.value); setReportPage(1); }}>
+                  <option value="">All companies</option>
+                  {companies.filter((c) => c._id).map((c) => <option key={c._id} value={c._id || ""}>{c.company}</option>)}
+                </select>
+              </div>
+              <div className="reportfield">
+                <label htmlFor="report-person">Person</label>
+                <select id="report-person" value={fPerson} onChange={(e) => { setFPerson(e.target.value); setReportPage(1); }}>
+                  <option value="">All people</option>
+                  {people.map((p) => <option key={p._id} value={p._id}>{p.name} · {p.company}</option>)}
+                </select>
+              </div>
+              <div className="reportfield">
+                <label htmlFor="report-source">Source</label>
+                <select id="report-source" value={fSource} onChange={(e) => { setFSource(e.target.value); setReportPage(1); }}>
+                  <option value="">All sources</option>
+                  {SOURCES.map((s) => <option key={s}>{s}</option>)}
+                </select>
+              </div>
+              <div className="reportfield">
+                <label htmlFor="report-channel">Channel</label>
+                <select id="report-channel" value={fChannel} onChange={(e) => { setFChannel(e.target.value); setReportPage(1); }}>
+                  <option value="">All channels</option>
+                  {TOUCH_TYPES.map((t) => <option key={t}>{t}</option>)}
+                </select>
+              </div>
+              <div className="reportfield">
+                <label htmlFor="report-stage">Stage</label>
+                <select id="report-stage" value={fStage} onChange={(e) => { setFStage(e.target.value); setReportPage(1); }}>
+                  <option value="">All stages</option>
+                  {STAGES.map((s) => <option key={s}>{s}</option>)}
+                </select>
+              </div>
+              <div className="reportfield">
+                <label htmlFor="report-outcome">Outcome</label>
+                <select id="report-outcome" value={fOutcome} onChange={(e) => { setFOutcome(e.target.value); setReportPage(1); }}>
+                  <option value="">All outcomes</option>
+                  {outcomeOptions.map((o) => <option key={o}>{o}</option>)}
+                </select>
+              </div>
+              <div className="reportfield">
+                <label htmlFor="report-reply">Reply status</label>
+                <select id="report-reply" value={fReply} onChange={(e) => { setFReply(e.target.value); setReportPage(1); }}>
+                  <option value="">All reply statuses</option>
+                  {REPLY_STATUSES.map((s) => <option key={s}>{s}</option>)}
+                </select>
+              </div>
+              <div className="reportfield">
+                <label htmlFor="report-priority">Priority</label>
+                <select id="report-priority" value={fPriority} onChange={(e) => { setFPriority(e.target.value); setReportPage(1); }}>
+                  <option value="">All priorities</option>
+                  <option>High</option><option>Medium</option><option>Low</option>
+                </select>
+              </div>
+            </div>
+            {hasReportFilters && (
+              <div className="reportchips">
+                {reportChips.map((chip) => (
+                  <span key={chip.key} className="reportchip">{chip.label}<button type="button" onClick={chip.clear} aria-label={`Remove filter ${chip.label}`}>×</button></span>
+                ))}
+                <button type="button" className="linkbtn" onClick={clearReportFilters}>Clear all</button>
+              </div>
+            )}
+            <p className="reportmeta">
+              {newReport?.period?.label || PERIOD_OPTIONS.find((p) => p.id === reportPeriod)?.label || reportPeriod}
+              {newReport?.period?.from && newReport?.period?.to ? ` · ${fmtDate(newReport.period.from)} – ${fmtDate(newReport.period.to)}` : ""}
+              {" · "}Timezone Asia/Dhaka
+              {newReport?.generatedAt ? ` · Generated ${new Date(newReport.generatedAt).toLocaleString()}` : ""}
+            </p>
+          </div>
+
+          {reportLoading && <div className="reportloading" role="status">Loading report…</div>}
+          {reportError && !reportLoading && <div className="setup" role="alert"><p>{reportError}</p></div>}
+
+          {!reportLoading && !reportError && !newReport && (
+            <div className="reportempty">
+              <ReportEmptyArt kind="records" />
+              <h3>No report data yet</h3>
+              <p className="meta">Add requisitions and log a conversation first — then this report will fill in.</p>
+            </div>
+          )}
+
+          {!reportLoading && !reportError && newReport && (
+            <>
+              {/* (d) KPI cards — click one to drill down into its records */}
+              <div className="kpigrid">
+                {kpiDefs.map((k, i) => (
+                  <button key={k.key} type="button" className={(reportDrill === k.key ? "kpicard active" : "kpicard") + (i === 0 ? " grad" : "")} onClick={() => { setReportDrill(reportDrill === k.key ? "" : k.key); setReportPage(1); }} title={`Show ${k.label.toLowerCase()} records`}>
+                    <span className="n">{k.value}</span>
+                    <span className="l">{k.label}</span>
+                  </button>
                 ))}
               </div>
+              <p className="summaryline">Waiting for reply: {numOr(kpis?.waitingForReply)}{kpis?.distinctCandidatesReferred != null ? ` · ${kpis.distinctCandidatesReferred} distinct candidates referred` : ""}{kpis?.distinctRequisitionsReferred != null ? ` · across ${kpis.distinctRequisitionsReferred} requisitions` : ""} · Click a number to see its records below.</p>
 
-              <div className="reportgrid">
-                <div>
-                  <h3>Requisitions by source</h3>
-                  {Object.entries(report.bySource || {}).map(([k, v]) => (
-                    <div key={k} className="barrow">
-                      <span className="barlabel">{k}</span>
-                      <div className="bar"><div className="barfill" style={{ width: `${(v / reportMax) * 100}%` }} /></div>
-                      <b>{v}</b>
-                    </div>
-                  ))}
-                  <h3 style={{ marginTop: 20 }}>Requisitions by stage</h3>
-                  {Object.entries(report.byStage || {}).map(([k, v]) => (
-                    <div key={k} className="barrow">
-                      <span className="barlabel">{k}</span>
-                      <div className="bar"><div className="barfill" style={{ width: `${(v / reportMax) * 100}%`, background: stageColor(k) }} /></div>
-                      <b>{v}</b>
+              {/* (e) Trend — day by day */}
+              <h3>Trend — day by day</h3>
+              {trend.length === 0 ? (
+                <div className="reportempty">
+                  <ReportEmptyArt kind="records" />
+                  <h3>No activity in this period yet</h3>
+                  <p className="meta">Log a touchpoint or collect a requisition and it will show up here.</p>
+                </div>
+              ) : (
+                <div style={{ marginBottom: 16 }}>
+                  {trend.map((t) => (
+                    <div key={t.date || t.label} className="barrow">
+                      <span className="barlabel">{t.label || fmtDate(t.date)}</span>
+                      <div className="bar"><div className="barfill" style={{ width: `${Math.max((numOr(t.outreachAttempts) / trendMax) * 100, numOr(t.outreachAttempts) > 0 ? 2 : 0)}%` }} /></div>
+                      <span className="meta">{numOr(t.outreachAttempts)} outreach · {numOr(t.meaningfulConversations)} conversations · {numOr(t.requisitionsCollected)} requisitions · {numOr(t.referralsSent)} referrals</span>
                     </div>
                   ))}
                 </div>
-                <div>
-                  <h3>Last 6 months</h3>
-                  {(report.monthly || []).map((m) => (
-                    <div key={m.month} className="barrow">
-                      <span className="barlabel">{m.month}</span>
-                      <div className="bar"><div className="barfill" style={{ width: `${(m.requisitions / monthMax) * 100}%` }} /></div>
-                      <b>{m.requisitions} req · {m.placed} placed</b>
-                    </div>
-                  ))}
-                  <h3 style={{ marginTop: 20 }}>Placements by company</h3>
-                  {(report.placementsByCompany || []).length === 0 && <p className="meta">No placements yet.</p>}
-                  <table>
-                    <thead><tr><th>Company</th><th>Requisitions</th><th>Referred</th><th>Placed</th></tr></thead>
-                    <tbody>
-                      {(report.placementsByCompany || []).map((c) => (
-                        <tr key={c.company}><td><b>{c.company}</b></td><td>{c.requisitions}</td><td>{c.referred}</td><td>{c.placed}</td></tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
+              )}
+
+              {/* (f) Cohort conversion */}
+              <div className="cohortbox">
+                <h3>Cohort conversion</h3>
+                <p className="sub">Of the requisitions collected in this period…</p>
+                {cohort == null || numOr(cohort.cohortSize) === 0 ? (
+                  <p className="meta" style={{ margin: 0 }}>Collected: — · Booked: — · Referred: — · Placed: — (no requisitions were collected in this period, so there is nothing to convert yet).</p>
+                ) : (
+                  <div className="cohortrow">
+                    <div className="cohortstat"><b>{numOr(cohort.cohortSize)}</b><span>Collected</span></div>
+                    <div className="cohortstat"><b>{numOr(cohort.booked)}</b><span>Booked · {pctOr(cohort.bookedPct)}</span></div>
+                    <div className="cohortstat"><b>{numOr(cohort.referred)}</b><span>Referred · {pctOr(cohort.referredPct)}</span></div>
+                    <div className="cohortstat"><b>{numOr(cohort.placed)}</b><span>Placed · {pctOr(cohort.placedPct)}</span></div>
+                  </div>
+                )}
               </div>
 
-              <h3 style={{ marginTop: 20 }}>Recent activity</h3>
-              {activity.length === 0 && <p className="meta">No activity logged yet.</p>}
-              <ul className="activity">
-                {activity.slice(0, 5).map((a) => (
-                  <li key={a._id}><b>{a.action}</b>{a.entityLabel ? ` — ${a.entityLabel}` : ""}{a.details ? ` · ${a.details}` : ""} <span className="meta">· {fmtDate(a.createdAt)}</span></li>
-                ))}
-              </ul>
+              {/* (g) Records — current drill-down, or the period's activity */}
+              <div className="sectionhead">
+                <div>
+                  <h2>{reportDrill ? `Records — ${drillLabel}` : "Activity in this period"}</h2>
+                  <p className="sub">Showing {records.length} of {totalRecords} record(s){reportDrill ? ` for “${drillLabel}”` : ""}.</p>
+                </div>
+                {reportDrill && <button className="btn secondary small" onClick={() => { setReportDrill(""); setReportPage(1); }}>Show period activity</button>}
+              </div>
+              {records.length === 0 ? (
+                <div className="reportempty">
+                  <ReportEmptyArt kind={reportEmptyKind} />
+                  {reportEmptyKind === "filters" ? (
+                    <><h3>No results for these filters</h3><p className="meta">Try clearing a filter or widening the period.</p><button className="btn secondary small" onClick={clearReportFilters}>Clear all filters</button></>
+                  ) : reportEmptyKind === "conversations" ? (
+                    <><h3>No conversations in this period yet</h3><p className="meta">Log a touchpoint and it will show up here.</p></>
+                  ) : (
+                    <><h3>No records in this period</h3><p className="meta">Nothing to show for this report and period yet.</p></>
+                  )}
+                </div>
+              ) : (
+                <>
+                  <div className="recordswrap">
+                    <table className="recordstable">
+                      <thead><tr>{recCols.map((col) => <th key={col.label}>{col.label}</th>)}</tr></thead>
+                      <tbody>
+                        {records.map((r, i) => (
+                          <tr key={r._id || `${reportDrill}-${reportPage}-${i}`}>
+                            {recCols.map((col) => <td key={col.label}>{col.get(r)}</td>)}
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                  <div className="reportpager">
+                    <span className="meta">Showing {records.length} of {totalRecords} · Page {reportPage} of {totalPages}</span>
+                    <span className="reportactions">
+                      <button className="btn secondary small" disabled={reportPage <= 1} onClick={() => setReportPage(reportPage - 1)}>← Prev</button>
+                      <button className="btn secondary small" disabled={reportPage >= totalPages} onClick={() => setReportPage(reportPage + 1)}>Next →</button>
+                    </span>
+                  </div>
+                </>
+              )}
             </>
           )}
         </section>
@@ -849,15 +1559,25 @@ export default function Dashboard() {
           </div>
           <div className="toolbar">
             <input placeholder="Search company…" value={companySearch} onChange={(e) => setCompanySearch(e.target.value)} />
+            <div className="viewtoggle" role="tablist" aria-label="Filter companies by partnership">
+              <button type="button" className={!partneredOnly ? "active" : ""} onClick={() => setPartneredOnly(false)}>All</button>
+              <button type="button" className={partneredOnly ? "active" : ""} onClick={() => setPartneredOnly(true)}>Partnered</button>
+            </div>
           </div>
+          {partneredOnly ? (
+            <p className="summaryline">Partnered companies · {filteredCompanies.length} of {companies.length} — relationship status “Active Partner”, or at least one requisition Booked, Shortlisting, Referred or Placed.</p>
+          ) : (
+            <p className="summaryline">{companies.length} companies · {partneredCount} partnered</p>
+          )}
           <div className="companygrid">
             {filteredCompanies.map((c) => (
-              <div key={c.company} className="companycard" onClick={() => openCompanyDetail(c)}>
+              <div key={c._id || c.company} className="companycard" onClick={() => openCompanyDetail(c)}>
                 <div className="personhead">
                   <b>{c.company}</b>
-                  <span className={statusClass(c.partnerStatus === "Active Partner" ? "Active Partner" : "Dormant")}>{c.partnerStatus}</span>
+                  <span className={connPillClass(c.partnerStatus === "Active Partner" ? "Active Partner" : "Dormant")}>{c.partnerStatus}</span>
                 </div>
                 <div className="meta">{c.requisitions} requisition(s) · {c.people} contact(s) · {c.placed} placed</div>
+                <div className="meta">Last touch: {companyLastTouch(c) ? fmtDate(companyLastTouch(c)) : "—"} · {companyOpenReqs(c)} open · {companyReferrals(c)} referral(s)</div>
                 <div className="meta">Contacts: {(c.contacts || []).slice(0, 3).map((p) => p.name).join(", ")}{(c.contacts || []).length > 3 ? ` +${(c.contacts || []).length - 3} more` : ""}</div>
                 <button className="linkbtn">Open profile →</button>
               </div>
@@ -904,13 +1624,13 @@ export default function Dashboard() {
             const notes = allTouch.filter((t) => t.personId === p._id);
             const last = notes[0];
             return (
-              <div className="personcard" key={p._id} onClick={() => openPersonDetail(p)} style={{ cursor: "pointer" }}>
+              <div className="personcard" key={p._id} onClick={() => openPersonDetail(p)}>
                 <div className="personhead">
                   <div>
                     <b>{p.name}</b>
                     <div className="meta">{p.role || "—"} · {p.company}</div>
                   </div>
-                  <span className={statusClass(p.connectionStatus)}>{p.connectionStatus}</span>
+                  <span className={connPillClass(p.connectionStatus)}>{p.connectionStatus}</span>
                 </div>
                 <div className="contactbtns" onClick={(e) => e.stopPropagation()}>
                   {p.email && <a className="cbtn" href={`mailto:${p.email}`}>Email</a>}
@@ -928,7 +1648,7 @@ export default function Dashboard() {
                 </div>
                 <div className="personactions" onClick={(e) => e.stopPropagation()}>
                   <button className="linkbtn" onClick={() => openPersonForm(p)}>Edit</button>
-                  <button className="linkbtn" onClick={() => remove("people", p._id)}>Delete</button>
+                  {isAdmin && <button className="linkbtn" onClick={() => remove("people", p._id)}>Delete</button>}
                 </div>
               </div>
             );
@@ -991,7 +1711,7 @@ export default function Dashboard() {
                             </div>
                           </div>
                         ) : (
-                          <><span className="nocontact"><span className="dot" style={{ background: "var(--stage-contacting)" }} />— No contact yet</span><br /><button className="linkbtn" onClick={(e) => { e.stopPropagation(); openAddContact(r); }}>+ Add contact person</button></>
+                          <div style={{ display: "flex", flexDirection: "column", gap: 4, alignItems: "flex-start" }}><span className="nocontact"><span className="dot" style={{ background: "var(--stage-contacting)" }} />— No contact yet</span><button className="linkbtn" onClick={(e) => { e.stopPropagation(); openAddContact(r); }}>+ Add contact person</button></div>
                         )}
                       </td>
                       <td><span className={stagePillClass(r.status)}><span className="dot" style={{ background: stageColor(r.status) }} />{r.status}</span></td>
@@ -1001,9 +1721,21 @@ export default function Dashboard() {
                         <div className="meta">{daysAgo(r.stageUpdatedAt || r.updatedAt)} day(s) in {r.status}{r.deadline ? ` · due ${fmtDate(r.deadline)}` : ""}</div>
                       </td>
                       <td className="rowactions">
-                        <button className="viewbtn" onClick={(e) => { e.stopPropagation(); openDetail(r); }}>View <Icon name="arrow" size={14} /></button>
-                        {f.next.act === "person" && !f.allDone && <button className="btn small" onClick={(e) => { e.stopPropagation(); openAddContact(r); }}>+ Add contact person</button>}
-                        {next && <button className="btn secondary small" onClick={(e) => { e.stopPropagation(); moveStage(r, next); }}>Move to {next} →</button>}
+                        {/* One row of actions only — the single next action as the
+                            button, plus a small View icon. The old three stacked
+                            buttons (View / Add contact / Move) are what made rows
+                            ~137px tall. View is also the whole row click, and
+                            Add contact / Move both stay in the detail modal too. */}
+                        <div className="rowactionbar">
+                          {f.next.act === "person" && !f.allDone ? (
+                            <button className="btn small move" title="Add contact person for this company" onClick={(e) => { e.stopPropagation(); openAddContact(r); }}>+ Add contact</button>
+                          ) : next ? (
+                            <button className="btn secondary small move" title={`Move this requisition to ${next}`} onClick={(e) => { e.stopPropagation(); moveStage(r, next); }}>Move to {next} →</button>
+                          ) : (
+                            <button className="viewbtn" onClick={(e) => { e.stopPropagation(); openDetail(r); }}>View <Icon name="arrow" size={14} /></button>
+                          )}
+                          <button className="iconbtn" title="View details" aria-label={`View details for ${r.company}`} onClick={(e) => { e.stopPropagation(); openDetail(r); }}><Icon name="arrow" size={16} /></button>
+                        </div>
                       </td>
                     </tr>
                   );
@@ -1021,13 +1753,13 @@ export default function Dashboard() {
                 const next = nextStageOf(r.status);
                 return (
                   <div className="req" key={r._id} onClick={() => openDetail(r)}>
-                    <b>{r.company}</b><span className={`pill ${r.priority === "High" ? "high" : r.priority === "Low" ? "low" : "medium"}`}>{r.priority}</span>
+                    <b>{r.company}</b><span className={`pill priority ${r.priority === "High" ? "high" : r.priority === "Low" ? "low" : "medium"}`}>{r.priority}</span>
                     <div className="meta">{r.role} · {r.source} · {r.headcount ?? 1} opening{(r.headcount ?? 1) > 1 ? "s" : ""}</div>
                     <div className="meta">{r.location || ""} · Received {fmtDate(r.receivedDate)}</div>
                     <div className="meta">Step {f.current + 1} of 6 · {FLOW_STEPS[f.current].title}</div>
                     <div className="meta">{daysAgo(r.stageUpdatedAt || r.updatedAt)} day(s) in {r.status}{r.assignedTo ? ` · ${r.assignedTo}` : ""}{r.deadline ? ` · due ${fmtDate(r.deadline)}` : ""}</div>
                     {(r.tags || []).map((t) => <span className="tag" key={t}>{t}</span>)}
-                    <div className="meta" style={{ color: "var(--brand)", fontWeight: 700 }}>Next: {f.allDone ? "Done — referral sent" : f.next.label}</div>
+                    <div className="meta"><b>Next: {f.allDone ? "Done — referral sent" : f.next.label}</b></div>
                     {f.next.act === "person" && !f.allDone && (
                       <div className="nextaction">
                         <b>Next: Find who to contact at this company.</b>
@@ -1035,11 +1767,11 @@ export default function Dashboard() {
                       </div>
                     )}
                     {next && (
-                      <button className="btn small" style={{ marginTop: 8 }} onClick={(e) => { e.stopPropagation(); moveStage(r, next); }}>
+                      <button className="btn small move" onClick={(e) => { e.stopPropagation(); moveStage(r, next); }}>
                         Move to {next} →
                       </button>
                     )}
-                    <div className="meta" style={{ fontSize: 11 }}>{next ? NEXT_STAGE_MEANING[r.status] : "Closed — finished."}</div>
+                    <div className="meta">{next ? NEXT_STAGE_MEANING[r.status] : "Closed — finished."}</div>
                   </div>
                 );
               })}
@@ -1092,8 +1824,8 @@ export default function Dashboard() {
           <input placeholder="Search name, role, skill or email…" value={candSearch} onChange={(e) => setCandSearch(e.target.value)} />
           <select value={candStatus} onChange={(e) => setCandStatus(e.target.value)}><option value="">All statuses</option>{CAND_STATUSES.map((s) => <option key={s}>{s}</option>)}</select>
         </div>
-        <div style={{ overflowX: "auto" }}>
-          <table>
+        <div className="recordswrap">
+          <table className="recordstable">
             <thead><tr><th>Name</th><th>Role / Skills</th><th>Experience</th><th>Contact</th><th>Status</th><th>Requisition</th><th></th></tr></thead>
             <tbody>
               {filteredCands.map((c) => (
@@ -1102,9 +1834,9 @@ export default function Dashboard() {
                   <td>{c.role || "—"}<br />{(c.skills || []).map((s) => <span className="tag" key={s}>{s}</span>)}</td>
                   <td>{c.experienceYears != null ? `${c.experienceYears} yrs` : "—"}</td>
                   <td>{c.email && <><a href={`mailto:${c.email}`}>{c.email}</a><br /></>}{c.phone && <a href={`tel:${c.phone}`}>{c.phone}</a>}{c.resumeLink && <><br /><a href={c.resumeLink} target="_blank" rel="noreferrer">Resume / LinkedIn</a></>}</td>
-                  <td><span className={statusClass(c.status)}>{c.status}</span></td>
+                  <td><span className={candPillClass(c.status)}>{c.status}</span></td>
                   <td>{c.requisitionId && reqById[c.requisitionId] ? `${reqById[c.requisitionId].company} · ${reqById[c.requisitionId].role}` : "—"}</td>
-                  <td><button className="linkbtn" onClick={() => openCandForm({ ...c, skillsText: (c.skills || []).join(", ") })}>Edit</button> <button className="linkbtn" onClick={() => remove("candidates", c._id)}>Delete</button></td>
+                  <td><button className="linkbtn" onClick={() => openCandForm({ ...c, skillsText: (c.skills || []).join(", ") })}>Edit</button> {isAdmin && <button className="linkbtn" onClick={() => remove("candidates", c._id)}>Delete</button>}</td>
                 </tr>
               ))}
             </tbody>
@@ -1141,6 +1873,7 @@ export default function Dashboard() {
               <label>Notes</label><textarea rows={3} value={reqForm.notes || ""} onChange={(e) => setReqForm({ ...reqForm, notes: e.target.value })} />
             </form>
             <div className="actions"><button type="button" className="btn secondary" onClick={closeTopModal}>Cancel</button><button className="btn" type="submit" form="req-form">Save requisition</button></div>
+            {formError && reqForm && <p className="formerror" role="alert">{formError}</p>}
           </div>
         </div>
       )}
@@ -1169,6 +1902,7 @@ export default function Dashboard() {
               <label>Notes</label><textarea rows={3} value={personForm.notes || ""} onChange={(e) => setPersonForm({ ...personForm, notes: e.target.value })} placeholder="How you found them, who introduced you…" />
             </form>
             <div className="actions"><button type="button" className="btn secondary" onClick={closeTopModal}>Cancel</button><button className="btn" type="submit" form="person-form">Save person</button></div>
+            {formError && personForm && <p className="formerror" role="alert">{formError}</p>}
           </div>
         </div>
       )}
@@ -1197,6 +1931,7 @@ export default function Dashboard() {
               </select>
             </form>
             <div className="actions"><button type="button" className="btn secondary" onClick={closeTopModal}>Cancel</button><button className="btn" type="submit" form="cand-form">Save candidate</button></div>
+            {formError && candForm && <p className="formerror" role="alert">{formError}</p>}
           </div>
         </div>
       )}
@@ -1221,6 +1956,25 @@ export default function Dashboard() {
               <label>Next step</label><input value={tpForm.nextStep} onChange={(e) => setTpForm({ ...tpForm, nextStep: e.target.value })} placeholder="e.g. Send 3 CVs by Thursday" />
             </form>
             <div className="actions"><button type="button" className="btn secondary" onClick={closeTopModal}>Cancel</button><button className="btn" type="submit" form="touch-form">Save note</button></div>
+            {formError && tpForm && <p className="formerror" role="alert">{formError}</p>}
+          </div>
+        </div>
+      )}
+
+      {/* Add user form (Admin only) */}
+      {userForm && (
+        <div className="modal-back" onClick={closeTopModal}>
+          <div className="modal form-modal" onClick={(e) => e.stopPropagation()}>
+            <h2>Add user</h2>
+            <p className="meta">The new user signs in with this email and password. Only an Admin can add users.</p>
+            <form id="user-form" onSubmit={saveUser}>
+              <label>Name *</label><input required value={userForm.name} onChange={(e) => setUserForm({ ...userForm, name: e.target.value })} />
+              <label>Email *</label><input required type="email" value={userForm.email} onChange={(e) => setUserForm({ ...userForm, email: e.target.value })} />
+              <label>Password (at least 8 characters) *</label><input required type="password" value={userForm.password} onChange={(e) => setUserForm({ ...userForm, password: e.target.value })} minLength={8} />
+              <label>Role</label><select value={userForm.role} onChange={(e) => setUserForm({ ...userForm, role: e.target.value })}><option>Member</option><option>Admin</option></select>
+            </form>
+            <div className="actions"><button type="button" className="btn secondary" onClick={closeTopModal}>Cancel</button><button className="btn" type="submit" form="user-form">Create user</button></div>
+            {formError && userForm && <p className="formerror" role="alert">{formError}</p>}
           </div>
         </div>
       )}
@@ -1248,13 +2002,13 @@ export default function Dashboard() {
               onNextStep={() => doNextStep(detail)}
               onMoveStage={(s) => moveStage(detail, s)}
               onEditTouchpoint={(t) => openTpForm({ _id: t._id, type: t.type, date: (t.date || "").slice(0, 10), notes: t.notes || "", outcome: t.outcome || "", nextStep: t.nextStep || "", replyStatus: t.replyStatus || "Waiting for reply", nextFollowUpDate: (t.nextFollowUpDate || "").slice(0, 10), personId: t.personId || "", requisitionId: t.requisitionId || "" })}
-              onDeleteTouchpoint={(id) => remove("touchpoints", id)}
+              onDeleteTouchpoint={isAdmin ? (id) => remove("touchpoints", id) : undefined}
               onLogConversation={() => openTpForm({ type: "WhatsApp", date: new Date().toISOString().slice(0, 10), notes: "", outcome: "", nextStep: "", replyStatus: "Waiting for reply", nextFollowUpDate: "", personId: contacts[0]?._id || "", requisitionId: detail._id })}
               onShortlist={async (c) => { await api(`/api/candidates/${c._id}`, { method: "PUT", body: JSON.stringify({ requisitionId: detail._id, status: "Shortlisted" }) }); load(); openDetail(detail); }}
               onEditCandidate={(c) => openCandForm({ ...c, skillsText: (c.skills || []).join(", ") })}
               onAddCandidate={() => openCandForm({ status: "Shortlisted", requisitionId: detail._id })}
               onEditReq={() => openReqForm({ ...detail, skillsText: (detail.skills || []).join(", "), tagsText: (detail.tags || []).join(", ") })}
-              onDeleteReq={() => remove("requisitions", detail._id)}
+              onDeleteReq={isAdmin ? () => remove("requisitions", detail._id) : undefined}
             />
           </div>
         </div>
@@ -1266,33 +2020,33 @@ export default function Dashboard() {
         <div className="modal-back" onClick={() => setPersonDetail(null)}>
           <div className="modal" onClick={(e) => e.stopPropagation()}>
             <h2>{personDetail.name}</h2>
-            <p style={{ color: "var(--muted)" }}>{personDetail.role || ""} · {personDetail.company} · <span className={statusClass(personDetail.connectionStatus)}>{personDetail.connectionStatus}</span></p>
+            <p className="meta">{personDetail.role || ""} · {personDetail.company} · <span className={connPillClass(personDetail.connectionStatus)}>{personDetail.connectionStatus}</span></p>
             <div className="contactbtns">
               {personDetail.email && <a className="cbtn" href={`mailto:${personDetail.email}`}>Email</a>}
               {personDetail.phone && <a className="cbtn" href={`tel:${personDetail.phone}`}>Call</a>}
               {personDetail.whatsapp && <a className="cbtn" href={waLink(personDetail.whatsapp)} target="_blank" rel="noreferrer">WhatsApp</a>}
               {personDetail.linkedin && <a className="cbtn" href={personDetail.linkedin.startsWith("http") ? personDetail.linkedin : `https://${personDetail.linkedin}`} target="_blank" rel="noreferrer">LinkedIn</a>}
             </div>
-            {personDetail.notes && <p style={{ marginTop: 12 }}>{personDetail.notes}</p>}
-            <h3 style={{ marginTop: 20 }}>Requisitions at {personDetail.company}</h3>
+            {personDetail.notes && <p style={{ marginTop: 8 }}>{personDetail.notes}</p>}
+            <h3 style={{ marginTop: 16 }}>Requisitions at {personDetail.company}</h3>
             {personDetailReqs.length === 0 && <p className="meta">No requisitions linked to this person/company yet.</p>}
             {personDetailReqs.map((r) => (
               <div key={r._id} className="listrow" style={{ marginBottom: 8, cursor: "pointer" }} onClick={() => openDetail(r)}>
                 <div><b>{r.company} — {r.role}</b><div className="meta">Step {reqFlow(r).current + 1} of 6 · {reqFlow(r).allDone ? "Done" : reqFlow(r).next.label}</div></div>
-                <span className="pill">{r.status}</span>
+                <span className="pill status">{r.status}</span>
               </div>
             ))}
-            <h3 style={{ marginTop: 20 }}>Conversation history</h3>
+            <h3 style={{ marginTop: 16 }}>Conversation history</h3>
             {personDetailTouch.length === 0 && <p className="meta">No conversations with this person yet. Log the first one below.</p>}
             <ul className="timeline">
               {personDetailTouch.map((t) => (
                 <li key={t._id}>
                   <b>{t.type}</b> · {fmtDate(t.date)}
-                  <span className={`pill ${t.replyStatus === "Replied" ? "low" : "high"}`}>{t.replyStatus || "Waiting for reply"}</span>
+                  <span className={`pill reply ${t.replyStatus === "Replied" ? "low" : "high"}`}>{t.replyStatus || "Waiting for reply"}</span>
                   {t.notes && <div>{t.notes}</div>}
                   {t.outcome && <div style={{ fontSize: 13 }}>They said / promised: {t.outcome}</div>}
                   {t.nextStep && <div style={{ fontSize: 13, color: "var(--brand)", fontWeight: 600 }}>Next step: {t.nextStep}</div>}
-                  <div style={{ color: "var(--muted)", fontSize: 13 }}>Next follow-up: {fmtDate(t.nextFollowUpDate)}</div>
+                  <div className="meta">Next follow-up: {fmtDate(t.nextFollowUpDate)}</div>
                 </li>
               ))}
             </ul>
@@ -1310,29 +2064,41 @@ export default function Dashboard() {
         <div className="modal-back" onClick={() => setCompanyDetail(null)}>
           <div className="modal modalwide" onClick={(e) => e.stopPropagation()}>
             <h2>{companyDetail.company}</h2>
-            <p style={{ color: "var(--muted)" }}>
-              <span className={statusClass(companyDetail.partnerStatus === "Active Partner" ? "Active Partner" : "Dormant")}>{companyDetail.partnerStatus}</span>{" "}
+            <p className="meta">
+              <span className={connPillClass(companyDetail.partnerStatus === "Active Partner" ? "Active Partner" : "Dormant")}>{companyDetail.partnerStatus}</span>{" "}
               {companyDetail.requisitions} requisition(s) · {companyDetail.people} contact(s) · {companyDetail.placed} placed
               {companyDetail.latestActivity ? ` · Last activity ${fmtDate(companyDetail.latestActivity)}` : ""}
             </p>
+            {isAdmin ? (
+              <div style={{ marginTop: 8 }}>
+                <label htmlFor="rel-status">Relationship status</label>
+                <select id="rel-status" value={relStatus} disabled={relSaving || !companyDetail._id} onChange={(e) => saveRelationship(e.target.value)}>
+                  {RELATIONSHIP_STATUSES.map((s) => <option key={s}>{s}</option>)}
+                </select>
+                {relSaving && <span className="meta">Saving…</span>}
+                {relError && <p className="formerror" role="alert">{relError}</p>}
+              </div>
+            ) : (
+              <p className="meta">Relationship status: {companyDetail.relationshipStatus || "New"}</p>
+            )}
             <h3>Requisitions</h3>
             {(companyDetail.requisitionList || []).length === 0 && <p className="meta">No requisitions for this company yet.</p>}
             {(companyDetail.requisitionList || []).map((r) => (
               <div key={r._id} className="listrow" style={{ marginBottom: 8, cursor: "pointer" }} onClick={() => openDetail(r)}>
                 <div><b>{r.role}</b><div className="meta">{r.source} · Step {reqFlow(r).current + 1} of 6 · {reqFlow(r).allDone ? "Done" : reqFlow(r).next.label}</div></div>
-                <span className="pill">{r.status}</span>
+                <span className="pill status">{r.status}</span>
               </div>
             ))}
-            <h3 style={{ marginTop: 18 }}>Contacts</h3>
+            <h3 style={{ marginTop: 16 }}>Contacts</h3>
             {(companyDetail.contacts || []).map((p) => (
-              <div key={p._id} style={{ padding: "8px 0", borderBottom: "1px solid var(--line)" }}>
-                <b>{p.name}</b> · {p.role || ""} · <span className={statusClass(p.connectionStatus)}>{p.connectionStatus}</span>
+              <div key={p._id} className="contactrow">
+                <b>{p.name}</b> · {p.role || ""} · <span className={connPillClass(p.connectionStatus)}>{p.connectionStatus}</span>
                 {p.email && <> · <a href={`mailto:${p.email}`}>{p.email}</a></>}
                 {p.whatsapp && <> · <a href={waLink(p.whatsapp)} target="_blank" rel="noreferrer">WhatsApp</a></>}
               </div>
             ))}
-            <h3 style={{ marginTop: 18 }}>Placement history</h3>
-            <p className="meta">{companyDetail.placed} candidate(s) placed at this company. Candidates sent as referrals count toward the Reports → Placements by company table.</p>
+            <h3 style={{ marginTop: 16 }}>Placement history</h3>
+            <p className="meta">{companyDetail.placed} candidate(s) placed at this company. Referrals and placements for this company also show in Reports.</p>
             <div className="actions">
               <button className="btn secondary" onClick={() => { setCompanyDetail(null); setPersonCompany(companyDetail.company); setNav("people"); scrollTo("people"); }}>View people</button>
               <button className="btn" onClick={() => setCompanyDetail(null)}>Close</button>
@@ -1355,12 +2121,12 @@ export default function Dashboard() {
             <label>CSV file</label>
             <input type="file" accept=".csv,text/csv" onChange={(e) => { const f = e.target.files?.[0]; if (f) handleImportFile(f); }} />
             {importPreview.length > 0 && (
-              <div style={{ marginTop: 12 }}>
+              <div style={{ marginTop: 8 }}>
                 <p><b>{importPreview.length} row(s) ready to import.</b> First row: {Object.entries(importPreview[0]).slice(0, 4).map(([k, v]) => `${k}: ${v}`).join(" · ")}</p>
                 <button className="btn" onClick={runImport}>Import {importPreview.length} row(s)</button>
               </div>
             )}
-            {importResult && <p style={{ marginTop: 12 }}>{importResult}</p>}
+            {importResult && <p style={{ marginTop: 8 }}>{importResult}</p>}
             <div className="actions"><button className="btn secondary" onClick={() => setImportOpen(false)}>Close</button></div>
           </div>
         </div>

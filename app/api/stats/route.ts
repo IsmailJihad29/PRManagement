@@ -1,22 +1,29 @@
-import { NextResponse } from "next/server";
+import { NextRequest, NextResponse } from "next/server";
 import { connectDB, dbNotConfiguredResponse, isDbConfigured } from "@/lib/mongodb";
-import { Requisition, Person, Touchpoint, Candidate } from "@/lib/models";
+import { Requisition, Person, Touchpoint, Candidate, notArchivedFilter } from "@/lib/models";
 import { REQUISITION_STAGES } from "@/lib/models";
+import { getAuth } from "@/lib/auth";
+import { isFollowUpDue, isFollowUpOverdue, mongooseError, ok, unauthorized } from "@/lib/http";
 
 export const dynamic = "force-dynamic";
 
-export async function GET() {
+export async function GET(req: NextRequest) {
   if (!isDbConfigured()) return NextResponse.json(dbNotConfiguredResponse(), { status: 503 });
   try {
     await connectDB();
+    const user = await getAuth(req);
+    if (!user) return unauthorized();
     const now = new Date();
-    const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+    const live = notArchivedFilter();
     const [byStageAgg, totalPeople, totalCandidates, placed, followUps] = await Promise.all([
-      Requisition.aggregate([{ $group: { _id: "$status", count: { $sum: 1 } } }]),
-      Person.countDocuments(),
-      Candidate.countDocuments(),
-      Candidate.countDocuments({ status: "Placed" }),
-      Touchpoint.find({ nextFollowUpDate: { $exists: true, $ne: null } }).lean(),
+      Requisition.aggregate([
+        { $match: live },
+        { $group: { _id: "$status", count: { $sum: 1 } } },
+      ]),
+      Person.countDocuments(live),
+      Candidate.countDocuments(live),
+      Candidate.countDocuments({ ...live, status: "Placed" }),
+      Touchpoint.find({ ...live, nextFollowUpDate: { $exists: true, $ne: null } }).lean(),
     ]);
     const byStage: Record<string, number> = Object.fromEntries(REQUISITION_STAGES.map((s) => [s, 0]));
     let total = 0;
@@ -24,11 +31,15 @@ export async function GET() {
       byStage[row._id] = row.count;
       total += row.count;
     }
-    const due = followUps.filter((t) => t.nextFollowUpDate && new Date(t.nextFollowUpDate) <= new Date(now.getTime() + 24 * 60 * 60 * 1000));
-    const overdue = followUps.filter((t) => t.nextFollowUpDate && new Date(t.nextFollowUpDate) < startOfToday);
-    const activePartners = await Person.countDocuments({ connectionStatus: { $in: ["Connected", "Active Partner"] } });
-    return NextResponse.json({
-      configured: true,
+    // ONE follow-up definition, shared with /api/reports (see lib/http.ts):
+    // "due" = [start of today, now + 24h); overdue is counted separately.
+    const due = followUps.filter((t) => isFollowUpDue(t.nextFollowUpDate, now));
+    const overdue = followUps.filter((t) => isFollowUpOverdue(t.nextFollowUpDate, now));
+    const activePartners = await Person.countDocuments({
+      ...live,
+      connectionStatus: { $in: ["Connected", "Active Partner"] },
+    });
+    return ok({
       stats: {
         totalRequisitions: total,
         booked: byStage.Booked || 0,
@@ -44,6 +55,6 @@ export async function GET() {
       },
     });
   } catch (e) {
-    return NextResponse.json({ configured: true, error: String(e) }, { status: 500 });
+    return mongooseError(e, "GET /api/stats");
   }
 }
