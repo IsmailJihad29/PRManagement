@@ -12,8 +12,6 @@ import { isAuthEnabled } from "@/lib/auth/config";
  * - No session cookie + page route → redirect to /login.
  * - No session cookie + /api/* route → 401 JSON (never an HTML redirect).
  * - /login, /setup and /api/auth/* are public.
- * - /api/admin/migrate is public to middleware (its own header key
- *   protects it) — see the pass-through below.
  *
  * PAUSED (default, per user request 2026-12-08): every request passes
  * through with NO cookie check and NO redirect — except /login and
@@ -37,10 +35,7 @@ export function middleware(req: NextRequest) {
     return NextResponse.next();
   }
 
-  // One-time migration route: protected by its own header key, not by a
-  // session — it must stay reachable even after auth is re-enabled, until
-  // the route is removed.
-  if (pathname.startsWith("/api/auth") || pathname === "/api/admin/migrate") return NextResponse.next();
+  if (pathname.startsWith("/api/auth")) return NextResponse.next();
 
   const hasCookie = req.cookies.has(SESSION_COOKIE);
 
