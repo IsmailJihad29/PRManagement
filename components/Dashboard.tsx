@@ -2,6 +2,24 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import type { ActivityDTO, CandidateDTO, CompanyDTO, PersonDTO, RequisitionDTO, SessionUserDTO, StatsDTO, TaskDTO, TouchpointDTO } from "@/lib/types";
+import {
+  buildTextReport,
+  companiesFromRecords,
+  conversationsFromRecords,
+  emptyTextReportDetails,
+  followUpsFromRecords,
+  hiresFromRecords,
+  partnersFromBookedRecords,
+  peopleFromRecords,
+  referralsFromRecords,
+  requisitionsFromRecords,
+  stageItemsFromRecords,
+  submissionsFromRecords,
+  waitingForReplyFromRecords,
+  type TextReportDetails,
+  type TextReportPartner,
+  type TextReportStageMoves,
+} from "@/lib/reports/textReport";
 import RequisitionDetailView from "./RequisitionDetailView";
 import { Icon, initials } from "./icons";
 import { BrandLockup } from "./Logo";
@@ -318,6 +336,13 @@ export default function Dashboard() {
   const [newReport, setNewReport] = useState<NewReportData | null>(null);
   const [reportLoading, setReportLoading] = useState(false);
   const [reportError, setReportError] = useState("");
+  // ---- Text report: name lists behind the KPIs, fetched from the
+  // existing drill-down endpoints (same period + filters as the visible
+  // report, never the drill-down or page). Each half is keyed so stale
+  // data from another period can never leak into the text.
+  const [textBase, setTextBase] = useState<{ key: string; details: TextReportDetails } | null>(null);
+  const [textStages, setTextStages] = useState<{ key: string; stagesKey: string; moves: TextReportStageMoves[]; partners: TextReportPartner[] } | null>(null);
+  const [textCopied, setTextCopied] = useState(false);
   // ---- Companies: Partnered filter + relationship status editing ----
   const [partneredOnly, setPartneredOnly] = useState(false);
   const [relStatus, setRelStatus] = useState("New");
@@ -748,6 +773,162 @@ export default function Dashboard() {
       .finally(() => { if (!cancelled) setReportLoading(false); });
     return () => { cancelled = true; };
   }, [nav, configured, reportParams, reportPage]);
+
+  // ---- Text report: same template + period + filters as the visible
+  // report, but never the drill-down or the page — the text covers the
+  // whole report. The key string is what the detail effects depend on,
+  // so changing the on-screen drill-down or page does not refetch.
+  const textParamsString = useMemo(() => {
+    const p = reportParams({ withDrill: false, pageNum: 1 });
+    p.delete("page");
+    p.delete("limit");
+    return p.toString();
+  }, [reportParams]);
+  // Stages with movements in the loaded report (comma-joined, sorted, so
+  // the string is stable while the report itself is unchanged).
+  const stageMoveKeys = useMemo(() => {
+    const moves = newReport?.kpis?.stageMovements || {};
+    return Object.keys(moves).filter((s) => numOr(moves[s]) > 0).sort().join(",");
+  }, [newReport]);
+
+  // Text report details, round 1: the name lists behind the KPIs, one
+  // fetch per existing drill-down endpoint (limit 200 — the lists are
+  // small, and the builder says so honestly when a list is truncated).
+  // The no-drilldown fetch returns the period's touchpoints, from which
+  // the waiting-for-reply lines are read.
+  useEffect(() => {
+    if (nav !== "reports" || configured !== true) return;
+    let cancelled = false;
+    const key = textParamsString;
+    const base = new URLSearchParams(textParamsString);
+    const fetchKey = async (drilldown: string) => {
+      const p = new URLSearchParams(base);
+      p.set("drilldown", drilldown);
+      p.set("limit", "200");
+      const j = await api<{ report?: { records?: ReportRecord[] } }>(`/api/reports?${p.toString()}`);
+      return j.report?.records || [];
+    };
+    const fetchTouchpoints = async () => {
+      const p = new URLSearchParams(base);
+      p.set("limit", "200");
+      const j = await api<{ report?: { records?: ReportRecord[] } }>(`/api/reports?${p.toString()}`);
+      return j.report?.records || [];
+    };
+    (async () => {
+      try {
+        const [companyRecs, peopleRecs, convRecs, reqRecs, shortRecs, refRecs, hireRecs, dueRecs, overRecs, tpRecs] = await Promise.all([
+          fetchKey("uniqueCompaniesContacted"),
+          fetchKey("uniquePeopleContacted"),
+          fetchKey("meaningfulConversations"),
+          fetchKey("requisitionsCollected"),
+          fetchKey("shortlisted"),
+          fetchKey("referralsSent"),
+          fetchKey("hires"),
+          fetchKey("followUpsDue"),
+          fetchKey("followUpsOverdue"),
+          fetchTouchpoints(),
+        ]);
+        if (cancelled) return;
+        setTextBase({
+          key,
+          details: {
+            companiesContacted: companiesFromRecords(companyRecs),
+            peopleContacted: peopleFromRecords(peopleRecs),
+            conversations: conversationsFromRecords(convRecs),
+            requisitionsCollected: requisitionsFromRecords(reqRecs),
+            stageMovements: [],
+            newPartners: [],
+            shortlisted: submissionsFromRecords(shortRecs),
+            referrals: referralsFromRecords(refRecs),
+            hires: hiresFromRecords(hireRecs),
+            followUpsDue: followUpsFromRecords(dueRecs),
+            followUpsOverdue: followUpsFromRecords(overRecs),
+            waitingForReply: waitingForReplyFromRecords(tpRecs),
+          },
+        });
+      } catch {
+        // Names failed to load — keep the counts honest instead of
+        // leaving the text blank: the builder notes unlisted names.
+        if (!cancelled) setTextBase({ key, details: emptyTextReportDetails() });
+      }
+    })();
+    return () => { cancelled = true; };
+  }, [nav, configured, textParamsString]);
+
+  // Text report details, round 2: stage movements need one drill-down
+  // per stage, and the stages only exist once the report has loaded.
+  useEffect(() => {
+    if (nav !== "reports" || configured !== true) return;
+    const key = textParamsString;
+    if (!stageMoveKeys) return;
+    let cancelled = false;
+    const stages = stageMoveKeys.split(",");
+    (async () => {
+      try {
+        const moves = await Promise.all(stages.map(async (stage) => {
+          const p = new URLSearchParams(textParamsString);
+          p.set("drilldown", `stageMovements:${stage}`);
+          p.set("limit", "200");
+          const j = await api<{ report?: { records?: ReportRecord[] } }>(`/api/reports?${p.toString()}`);
+          const records = j.report?.records || [];
+          return { stage, items: stageItemsFromRecords(records), records };
+        }));
+        if (!cancelled) setTextStages({
+          key,
+          stagesKey: stageMoveKeys,
+          moves: moves.map(({ stage, items }) => ({ stage, items })),
+          // New partners: the companies behind the Booked movements.
+          partners: partnersFromBookedRecords(moves.find((m) => m.stage === "Booked")?.records ?? []),
+        });
+      } catch {
+        if (!cancelled) setTextStages({ key, stagesKey: stageMoveKeys, moves: stages.map((stage) => ({ stage, items: [] })), partners: [] });
+      }
+    })();
+    return () => { cancelled = true; };
+  }, [nav, configured, textParamsString, stageMoveKeys]);
+
+  // The text itself: derived from the loaded report + the fetched name
+  // lists, so it always reflects the visible report. It is only ready
+  // once the details for the current period/filters have arrived.
+  const textDetailsReady =
+    textBase?.key === textParamsString &&
+    (stageMoveKeys === "" || (textStages?.key === textParamsString && textStages?.stagesKey === stageMoveKeys));
+  const textReport = useMemo(() => {
+    if (!newReport || !textDetailsReady || !textBase) return "";
+    return buildTextReport(newReport, {
+      ...textBase.details,
+      stageMovements: textStages?.key === textParamsString ? textStages.moves : [],
+      newPartners: textStages?.key === textParamsString ? textStages.partners : [],
+    });
+  }, [newReport, textDetailsReady, textBase, textStages, textParamsString]);
+  useEffect(() => { setTextCopied(false); }, [textReport]);
+  useEffect(() => {
+    if (!textCopied) return;
+    const t = setTimeout(() => setTextCopied(false), 2000);
+    return () => clearTimeout(t);
+  }, [textCopied]);
+  async function copyTextReport() {
+    if (!textReport) return;
+    try {
+      await navigator.clipboard.writeText(textReport);
+      setTextCopied(true);
+    } catch {
+      // Fallback for older browsers / non-secure contexts.
+      const ta = document.createElement("textarea");
+      ta.value = textReport;
+      ta.style.position = "fixed";
+      ta.style.opacity = "0";
+      document.body.appendChild(ta);
+      ta.select();
+      try {
+        document.execCommand("copy");
+        setTextCopied(true);
+      } catch {
+        // Copy stays unconfirmed; the text remains visible to copy by hand.
+      }
+      document.body.removeChild(ta);
+    }
+  }
 
   // Export keeps template + period + filters, but never the drill-down
   // or the page — an export is the whole report, not one page of records.
@@ -1464,6 +1645,21 @@ export default function Dashboard() {
                 ))}
               </div>
               <p className="summaryline">Waiting for reply: {numOr(kpis?.waitingForReply)}{kpis?.distinctCandidatesReferred != null ? ` · ${kpis.distinctCandidatesReferred} distinct candidates referred` : ""}{kpis?.distinctRequisitionsReferred != null ? ` · across ${kpis.distinctRequisitionsReferred} requisitions` : ""} · Click a number to see its records below.</p>
+
+              {/* (d2) Text report — plain-text summary of this report, copy-paste friendly */}
+              <div className="textreport">
+                <div className="sectionhead">
+                  <div>
+                    <h3>Text report</h3>
+                    <p className="sub">Plain-text summary of this report — copy and share it anywhere.</p>
+                  </div>
+                  <button type="button" className="btn secondary" onClick={copyTextReport} disabled={!textReport}>
+                    {textCopied ? "Copied ✓" : "Copy text"}
+                  </button>
+                </div>
+                <pre className="textreportbody">{textReport || "Preparing text report…"}</pre>
+                {textCopied && <p className="meta" role="status">Copied to clipboard.</p>}
+              </div>
 
               {/* (e) Trend — day by day */}
               <h3>Trend — day by day</h3>

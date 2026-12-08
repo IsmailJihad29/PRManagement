@@ -496,6 +496,13 @@ table.reqtable{width:100%;min-width:900px;border-collapse:collapse;font-size:14p
 .cohortrow{display:flex;gap:24px;flex-wrap:wrap}
 .cohortstat b{display:block;font-size:24px;font-weight:800;letter-spacing:-.02em}
 .cohortstat span{font-size:12px;color:var(--muted);font-weight:600}
+/* ---- Text report (plain-text summary, copy-paste friendly) ---- */
+.textreport{background:var(--surface-2);border:1px solid var(--line);border-radius:var(--radius);padding:16px;margin-bottom:16px}
+.textreport .sectionhead{margin-bottom:8px}
+.textreport h3{margin:0;font-size:16px;font-weight:800}
+.textreport .sub{color:var(--muted);font-size:13px;margin:8px 0 0}
+.textreportbody{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:13px;line-height:1.6;white-space:pre-wrap;word-break:break-word;background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:16px;margin:0;color:var(--ink)}
+.textreport .meta{margin:8px 0 0;color:var(--muted);font-size:12px}
 .recordswrap{overflow-x:auto;background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);margin-bottom:16px}
 .recordswrap table{min-width:680px}
 table.recordstable{min-width:680px}
