@@ -131,10 +131,10 @@ function pctOr(v: unknown): string {
 }
 
 // Lightweight hand-drawn style SVG illustrations for Reports empty states.
-// Stroke-only, forest green + muted sage on light — same palette as components/icons.tsx.
+// Stroke-only, periwinkle + lime on light — same palette as components/icons.tsx.
 function ReportEmptyArt({ kind }: { kind: "conversations" | "records" | "filters" }) {
-  const green = "#15803D";
-  const soft = "#C4DCCB";
+  const green = "#4A63D8";
+  const soft = "#C3D2F7";
   if (kind === "conversations") {
     return (
       <svg width="180" height="110" viewBox="0 0 180 110" fill="none" stroke={green} strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -164,7 +164,7 @@ function ReportEmptyArt({ kind }: { kind: "conversations" | "records" | "filters
       <path d="M42 32h96M62 14v-4M118 14v-4" stroke={soft} />
       <path d="M58 48h20M58 60h32M58 72h26" stroke={soft} />
       <path d="M112 62l8 8 14-16" stroke={green} />
-      <circle cx="146" cy="86" r="14" fill="#E2F3E8" />
+      <circle cx="146" cy="86" r="14" fill="#E7EDFE" />
       <path d="M140 86h12M146 80v12" stroke={green} />
     </svg>
   );
@@ -172,25 +172,25 @@ function ReportEmptyArt({ kind }: { kind: "conversations" | "records" | "filters
 
 // Premium hero illustration for the Dashboard overview: two partner
 // buildings joined by a link arc, a sprouting plant for growth, and a
-// rising sun. Stroke-only, hand-drawn style, white + mint on the deep
-// green hero gradient — same stroke style as ReportEmptyArt / icons.tsx.
+// rising sun. Stroke-only, hand-drawn style, navy + periwinkle + lime on
+// the light glass hero — same stroke style as ReportEmptyArt / icons.tsx.
 // No emoji, no external images.
 function OverviewHeroArt() {
   return (
-    <svg width="260" height="140" viewBox="0 0 260 140" fill="none" stroke="#D1FAE5" strokeWidth={2.5} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className="overview-art-svg">
-      <circle cx="222" cy="26" r="14" stroke="#FDE68A" />
-      <path d="M222 6v6M222 40v6M202 26h6M236 26h6" stroke="#FDE68A" strokeWidth={2} />
+    <svg width="260" height="140" viewBox="0 0 260 140" fill="none" stroke="#16213A" strokeWidth={2.5} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className="overview-art-svg">
+      <circle cx="222" cy="26" r="14" stroke="#F2B705" />
+      <path d="M222 6v6M222 40v6M202 26h6M236 26h6" stroke="#F2B705" strokeWidth={2} />
       <path d="M28 128V62l34-16 34 16v66" />
       <path d="M28 128h68" />
       <path d="M44 78h.01M62 78h.01M80 78h.01M44 96h.01M62 96h.01M80 96h.01" strokeWidth={3} />
       <path d="M164 128V44l34-18 34 18v84" />
       <path d="M164 128h68" />
       <path d="M180 62h.01M198 62h.01M216 62h.01M180 82h.01M198 82h.01M216 82h.01M180 102h.01M198 102h.01M216 102h.01" strokeWidth={3} />
-      <path d="M96 84c14-12 34-12 48 0" stroke="#fff" />
-      <path d="M132 66l8 8 14-16" stroke="#fff" strokeWidth={3} />
-      <path d="M118 128c0-14 6-22 14-26 0 10-4 20-14 26z" stroke="#A7F3C7" />
-      <path d="M118 128c0-10-5-16-12-19 1 8 4 15 12 19z" stroke="#A7F3C7" />
-      <path d="M12 128h236" stroke="#A7F3C7" strokeWidth={2} />
+      <path d="M96 84c14-12 34-12 48 0" stroke="#7C9CF5" />
+      <path d="M132 66l8 8 14-16" stroke="#7C9CF5" strokeWidth={3} />
+      <path d="M118 128c0-14 6-22 14-26 0 10-4 20-14 26z" stroke="#7CB342" />
+      <path d="M118 128c0-10-5-16-12-19 1 8 4 15 12 19z" stroke="#7CB342" />
+      <path d="M12 128h236" stroke="#7CB342" strokeWidth={2} />
     </svg>
   );
 }
@@ -237,14 +237,16 @@ function connPillClass(s: string) {
 function candPillClass(s: string) {
   return "pill cand " + s.toLowerCase().replace(/[^a-z]+/g, "-");
 }
-// Stage category pill: New forest green, Contacting amber, Booked/Shortlisting/
-// Referred emerald, Closed gray.
+// Stage category pill: New periwinkle, Contacting amber, Booked/Shortlisting/
+// Referred lime-dark, Closed gray.
 function stagePillClass(s: string) {
   const m: Record<string, string> = { New: "stage-new", Contacting: "stage-contacting", Booked: "stage-booked", Shortlisting: "stage-shortlisting", Referred: "stage-referred", Placed: "stage-referred", Closed: "stage-closed" };
   return "pill status " + (m[s] || "");
 }
 function stageColor(s: string) {
-  const m: Record<string, string> = { New: "#166534", Contacting: "#B45309", Booked: "#047857", Shortlisting: "#047857", Referred: "#047857", Placed: "#047857", Closed: "#6B7280" };
+  // Pipeline track segments, like the screenshot's timeline bars:
+  // periwinkle blue and lime alternate, Placed is dark navy, Closed gray.
+  const m: Record<string, string> = { New: "#7C9CF5", Contacting: "#C6F135", Booked: "#7C9CF5", Shortlisting: "#C6F135", Referred: "#7C9CF5", Placed: "#16213A", Closed: "#6B7280" };
   return m[s] || "#6B7280";
 }
 // Company names match case-insensitively, ignoring extra spaces —

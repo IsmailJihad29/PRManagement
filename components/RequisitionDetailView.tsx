@@ -60,7 +60,7 @@ function priorityClass(p: string) {
   return "pill priority-long " + (p === "High" ? "high" : p === "Medium" ? "medium" : "low");
 }
 function priorityDot(p: string) {
-  return p === "High" ? "#B45309" : p === "Medium" ? "#15803D" : "#6B7280";
+  return p === "High" ? "#B45309" : p === "Medium" ? "#4D7C0F" : "#6B7280";
 }
 function connPillClass(s: string) {
   return "pill conn " + s.toLowerCase().replace(/[^a-z]+/g, "-");
