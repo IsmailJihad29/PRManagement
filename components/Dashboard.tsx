@@ -131,17 +131,17 @@ function pctOr(v: unknown): string {
 }
 
 // Lightweight hand-drawn style SVG illustrations for Reports empty states.
-// Stroke-only, violet + muted on light — same palette as components/icons.tsx.
+// Stroke-only, forest green + muted sage on light — same palette as components/icons.tsx.
 function ReportEmptyArt({ kind }: { kind: "conversations" | "records" | "filters" }) {
-  const violet = "#7D5BEF";
-  const soft = "#DCD2F0";
+  const green = "#15803D";
+  const soft = "#C4DCCB";
   if (kind === "conversations") {
     return (
-      <svg width="180" height="110" viewBox="0 0 180 110" fill="none" stroke={violet} strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <svg width="180" height="110" viewBox="0 0 180 110" fill="none" stroke={green} strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
         <path d="M16 24c-2 13 2 28 12 36 8 6 21 8 33 4 4-1 8-1 12 1l13 8-3-13c8-6 12-14 10-25-2-13-14-23-29-23S18 11 16 24z" stroke={soft} />
-        <circle cx="40" cy="36" r="2.5" fill={violet} stroke="none" />
-        <circle cx="60" cy="36" r="2.5" fill={violet} stroke="none" />
-        <circle cx="80" cy="36" r="2.5" fill={violet} stroke="none" />
+        <circle cx="40" cy="36" r="2.5" fill={green} stroke="none" />
+        <circle cx="60" cy="36" r="2.5" fill={green} stroke="none" />
+        <circle cx="80" cy="36" r="2.5" fill={green} stroke="none" />
         <path d="M94 64c-2 11 2 22 11 28 8 5 19 6 29 3l11 7-2-10c6-5 9-11 8-19-2-11-12-19-26-19s-29 3-31 10z" />
         <path d="M110 74h24M110 82h15" stroke={soft} />
       </svg>
@@ -149,9 +149,9 @@ function ReportEmptyArt({ kind }: { kind: "conversations" | "records" | "filters
   }
   if (kind === "filters") {
     return (
-      <svg width="180" height="110" viewBox="0 0 180 110" fill="none" stroke={violet} strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <svg width="180" height="110" viewBox="0 0 180 110" fill="none" stroke={green} strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
         <path d="M22 18h96l-36 42v22l-24 12V60L22 18z" stroke={soft} />
-        <path d="M40 18l24 28M86 30l-16 18" stroke={violet} strokeWidth={1.5} />
+        <path d="M40 18l24 28M86 30l-16 18" stroke={green} strokeWidth={1.5} />
         <circle cx="128" cy="72" r="20" />
         <path d="M143 87l14 14" />
         <path d="M120 72h16M128 64v16" stroke={soft} />
@@ -159,13 +159,38 @@ function ReportEmptyArt({ kind }: { kind: "conversations" | "records" | "filters
     );
   }
   return (
-    <svg width="180" height="110" viewBox="0 0 180 110" fill="none" stroke={violet} strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <svg width="180" height="110" viewBox="0 0 180 110" fill="none" stroke={green} strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
       <rect x="42" y="14" width="96" height="82" rx="8" stroke={soft} />
       <path d="M42 32h96M62 14v-4M118 14v-4" stroke={soft} />
       <path d="M58 48h20M58 60h32M58 72h26" stroke={soft} />
-      <path d="M112 62l8 8 14-16" stroke={violet} />
-      <circle cx="146" cy="86" r="14" fill="#EFE9FD" />
-      <path d="M140 86h12M146 80v12" stroke={violet} />
+      <path d="M112 62l8 8 14-16" stroke={green} />
+      <circle cx="146" cy="86" r="14" fill="#E2F3E8" />
+      <path d="M140 86h12M146 80v12" stroke={green} />
+    </svg>
+  );
+}
+
+// Premium hero illustration for the Dashboard overview: two partner
+// buildings joined by a link arc, a sprouting plant for growth, and a
+// rising sun. Stroke-only, hand-drawn style, white + mint on the deep
+// green hero gradient — same stroke style as ReportEmptyArt / icons.tsx.
+// No emoji, no external images.
+function OverviewHeroArt() {
+  return (
+    <svg width="260" height="140" viewBox="0 0 260 140" fill="none" stroke="#D1FAE5" strokeWidth={2.5} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className="overview-art-svg">
+      <circle cx="222" cy="26" r="14" stroke="#FDE68A" />
+      <path d="M222 6v6M222 40v6M202 26h6M236 26h6" stroke="#FDE68A" strokeWidth={2} />
+      <path d="M28 128V62l34-16 34 16v66" />
+      <path d="M28 128h68" />
+      <path d="M44 78h.01M62 78h.01M80 78h.01M44 96h.01M62 96h.01M80 96h.01" strokeWidth={3} />
+      <path d="M164 128V44l34-18 34 18v84" />
+      <path d="M164 128h68" />
+      <path d="M180 62h.01M198 62h.01M216 62h.01M180 82h.01M198 82h.01M216 82h.01M180 102h.01M198 102h.01M216 102h.01" strokeWidth={3} />
+      <path d="M96 84c14-12 34-12 48 0" stroke="#fff" />
+      <path d="M132 66l8 8 14-16" stroke="#fff" strokeWidth={3} />
+      <path d="M118 128c0-14 6-22 14-26 0 10-4 20-14 26z" stroke="#A7F3C7" />
+      <path d="M118 128c0-10-5-16-12-19 1 8 4 15 12 19z" stroke="#A7F3C7" />
+      <path d="M12 128h236" stroke="#A7F3C7" strokeWidth={2} />
     </svg>
   );
 }
@@ -212,14 +237,14 @@ function connPillClass(s: string) {
 function candPillClass(s: string) {
   return "pill cand " + s.toLowerCase().replace(/[^a-z]+/g, "-");
 }
-// Stage category pill: New violet, Contacting amber, Booked/Shortlisting/
+// Stage category pill: New forest green, Contacting amber, Booked/Shortlisting/
 // Referred emerald, Closed gray.
 function stagePillClass(s: string) {
   const m: Record<string, string> = { New: "stage-new", Contacting: "stage-contacting", Booked: "stage-booked", Shortlisting: "stage-shortlisting", Referred: "stage-referred", Placed: "stage-referred", Closed: "stage-closed" };
   return "pill status " + (m[s] || "");
 }
 function stageColor(s: string) {
-  const m: Record<string, string> = { New: "#6D28D9", Contacting: "#B45309", Booked: "#047857", Shortlisting: "#047857", Referred: "#047857", Placed: "#047857", Closed: "#6B7280" };
+  const m: Record<string, string> = { New: "#166534", Contacting: "#B45309", Booked: "#047857", Shortlisting: "#047857", Referred: "#047857", Placed: "#047857", Closed: "#6B7280" };
   return m[s] || "#6B7280";
 }
 // Company names match case-insensitively, ignoring extra spaces —
@@ -1081,6 +1106,52 @@ export default function Dashboard() {
   function openAddContact(req: RequisitionDTO) {
     openPersonForm({ company: req.company, requisitionId: req._id, connectionStatus: "To Contact" });
   }
+
+  // ---- Dashboard overview (green premium redesign, 2026-12-29) ----
+  // Every count comes from live data. API values (stats) win when present;
+  // the client-side fallback computes the same count from the lists the
+  // dashboard already loaded, so a card never shows "—" or blank while
+  // the API lags. No number here is invented.
+  const overview = useMemo(() => {
+    const byStage = stats?.byStage || {};
+    const stageCount = (s: string) => byStage[s] ?? reqs.filter((r) => r.status === s).length;
+    // Visits: Touchpoint type "Visit". Distinct companies visited: the
+    // visit's companyId, else the company of its linked requisition/person.
+    const visitTouch = allTouch.filter((t) => t.type === "Visit");
+    const companyVisits = stats?.companyVisits ?? visitTouch.length;
+    const companiesVisited = stats?.companiesVisited ?? new Set(
+      visitTouch.map((t) => {
+        if (t.companyId) return `id:${t.companyId}`;
+        const r = t.requisitionId ? reqById[t.requisitionId] : undefined;
+        if (r) return `name:${r.company.trim().toLowerCase()}`;
+        const p = t.personId ? personById[t.personId] : undefined;
+        return p ? `name:${p.company.trim().toLowerCase()}` : "";
+      }).filter(Boolean),
+    ).size;
+    const shortlistingCandidates = stats?.shortlistingCandidates ?? candidates.filter((c) => c.status === "Shortlisted").length;
+    const referredCandidates = stats?.referredCandidates ?? candidates.filter((c) => c.status === "Sent as Referral").length;
+    const placedCandidates = stats?.placed ?? candidates.filter((c) => c.status === "Placed").length;
+    const hiredCount = stats?.hiredCount ?? placedCandidates;
+    const totalReqs = stats?.totalRequisitions ?? reqs.length;
+    const pipeline = (["New", "Contacting", "Booked", "Shortlisting", "Referred", "Placed"] as const).map((s) => ({ stage: s, count: stageCount(s) }));
+    return {
+      companyVisits, companiesVisited,
+      totalReqs,
+      newCount: stageCount("New"),
+      contactingCount: stageCount("Contacting"),
+      // Candidates sorting, ongoing: requisitions in Shortlisting PLUS
+      // candidates with status Shortlisted (both halves shown in the subtext).
+      sorting: stageCount("Shortlisting") + shortlistingCandidates,
+      shortlistingCandidates, shortlistingReqs: stageCount("Shortlisting"),
+      // Referred: requisitions in Referred PLUS candidates Sent as Referral.
+      referred: stageCount("Referred") + referredCandidates,
+      referredCandidates, referredReqs: stageCount("Referred"),
+      hiredCount, placedCandidates, placedReqs: stageCount("Placed"),
+      companiesEngaged: companies.length,
+      activePartners: partneredCount,
+      pipeline,
+    };
+  }, [stats, reqs, allTouch, candidates, companies, partneredCount, reqById, personById]);
   const statusCounts = useMemo(() => {
     const m: Record<string, number> = {};
     for (const p of people) m[p.connectionStatus] = (m[p.connectionStatus] || 0) + 1;
@@ -1301,22 +1372,23 @@ export default function Dashboard() {
         <>
       {nav === "dashboard" && (
         <>
-      <header className="dashhead">
+      <section className="overview-hero">
         <div>
           <div className="kicker">PR · Partner Relation Management</div>
           <h1>Hi, welcome back</h1>
-          <p className="hero-sub">Here&rsquo;s what needs your attention today.</p>
+          <p className="hero-sub">Here&rsquo;s what needs your attention today — visits, requisitions, sorting, referrals and hires, all in one place.</p>
+          <div className="headsearch" style={{ marginTop: 16 }}>
+            <input placeholder="Search company, role, skill…" value={reqSearch} onChange={(e) => setReqSearch(e.target.value)} />
+            <button className="btn" onClick={() => openReqForm({ source: "Facebook", status: "New", priority: "Medium", headcount: 1, receivedDate: new Date().toISOString().slice(0, 10) })}>+ New requisition</button>
+          </div>
         </div>
-        <div className="headsearch">
-          <input placeholder="Search company, role, skill…" value={reqSearch} onChange={(e) => setReqSearch(e.target.value)} />
-          <button className="btn" onClick={() => openReqForm({ source: "Facebook", status: "New", priority: "Medium", headcount: 1, receivedDate: new Date().toISOString().slice(0, 10) })}>+ New requisition</button>
-        </div>
-      </header>
+        <div className="overview-art"><OverviewHeroArt /></div>
+      </section>
 
       {needsContact.length > 0 && (
         <div className="needscontact" role="alert">
           <div className="needscontact-main">
-            <span className="needscontact-badge">!</span>
+            <span className="needscontact-badge"><Icon name="alert" size={18} /></span>
             <div>
               <b>{needsContact.length} {needsContact.length === 1 ? "company needs" : "companies need"} a contact person</b>
               <span className="needscontact-sub"> — {needsContact.map((r) => `${r.company} (${r.role})`).join(", ")} — Step 2: find who to contact at each company before you can follow up or book it.</span>
@@ -1330,15 +1402,80 @@ export default function Dashboard() {
         </div>
       )}
 
-      <div className="stagecards four">
-        {["New", "Contacting", "Booked", "Referred"].map((stage) => (
-          <div className={stage === "New" ? "stagecard grad" : "stagecard"} key={stage}>
-            <div className="n">{reqs.filter((r) => r.status === stage).length}</div>
-            <div className="l">{stage}</div>
-          </div>
-        ))}
+      {/* ---- OVERVIEW — one consolidated row of 6 illustrated cards
+           (replaces the old 4 stage cards + summary line; no number is
+           shown twice). Each card: icon tile + big number + label + subtext. ---- */}
+      <div className="overview-grid">
+        <div className="overview-card">
+          <span className="overview-icontile"><Icon name="pin" size={22} /></span>
+          <div className="n">{overview.companyVisits}</div>
+          <div className="l">Company visits</div>
+          <div className={overview.companyVisits === 0 ? "s zero" : "s"}>{overview.companiesVisited > 0 ? `${overview.companiesVisited} ${overview.companiesVisited === 1 ? "company" : "companies"} visited` : "No visits logged yet — log your first visit"}</div>
+        </div>
+        <div className="overview-card">
+          <span className="overview-icontile"><Icon name="briefcase" size={22} /></span>
+          <div className="n">{overview.totalReqs}</div>
+          <div className="l">Requisitions collected</div>
+          <div className={overview.totalReqs === 0 ? "s zero" : "s"}>{overview.totalReqs > 0 ? `${overview.newCount} new · ${overview.contactingCount} contacting` : "No requisitions yet — add your first one"}</div>
+        </div>
+        <div className="overview-card">
+          <span className="overview-icontile"><Icon name="users" size={22} /></span>
+          <div className="n">{overview.sorting}</div>
+          <div className="l">Candidates sorting</div>
+          <div className={overview.sorting === 0 ? "s zero" : "s"}>{overview.sorting > 0 ? `${overview.shortlistingCandidates} candidates shortlisted · ${overview.shortlistingReqs} requisitions in Shortlisting` : "Nothing in Shortlisting yet — shortlist a candidate"}</div>
+        </div>
+        <div className="overview-card">
+          <span className="overview-icontile"><Icon name="arrow" size={22} /></span>
+          <div className="n">{overview.referred}</div>
+          <div className="l">Referred</div>
+          <div className={overview.referred === 0 ? "s zero" : "s"}>{overview.referred > 0 ? `${overview.referredCandidates} candidates sent · ${overview.referredReqs} requisitions referred` : "No referrals sent yet — send your first referral"}</div>
+        </div>
+        <div className="overview-card">
+          <span className="overview-icontile"><Icon name="star" size={22} /></span>
+          <div className="n">{overview.hiredCount}</div>
+          <div className="l">Hired / Placed</div>
+          <div className={overview.hiredCount === 0 ? "s zero" : "s"}>{overview.hiredCount > 0 ? `${overview.placedCandidates} candidates placed · ${overview.placedReqs} requisitions placed` : "No hires yet — the first placement will show here"}</div>
+        </div>
+        <div className="overview-card">
+          <span className="overview-icontile"><Icon name="building" size={22} /></span>
+          <div className="n">{overview.companiesEngaged}</div>
+          <div className="l">Companies engaged</div>
+          <div className={overview.companiesEngaged === 0 ? "s zero" : "s"}>{overview.companiesEngaged > 0 ? `${overview.activePartners} active partners` : "No companies yet — add your first requisition"}</div>
+        </div>
       </div>
-      <p className="summaryline">Shortlisting {reqs.filter((r) => r.status === "Shortlisting").length} · Closed {reqs.filter((r) => r.status === "Closed").length} · Placed {stats?.placed ?? 0} · {people.length} people · {candidates.length} candidates</p>
+
+      {/* ---- PIPELINE — New → Contacting → Booked → Shortlisting → Referred → Placed, live counts ---- */}
+      <section className="card pipeline-card">
+        <div className="sectionhead">
+          <div>
+            <h2>Pipeline — where every requisition stands</h2>
+            <p className="sub">Live counts from the requisitions you have collected.</p>
+          </div>
+        </div>
+        {overview.totalReqs === 0 ? (
+          <div className="overview-empty">
+            <ReportEmptyArt kind="records" />
+            <div>
+              <h3>No requisitions in the pipeline yet</h3>
+              <p>Add your first requisition and it will appear here, moving from New all the way to Placed.</p>
+              <button className="btn" onClick={() => openReqForm({ source: "Facebook", status: "New", priority: "Medium", headcount: 1, receivedDate: new Date().toISOString().slice(0, 10) })}>+ Add your first requisition</button>
+            </div>
+          </div>
+        ) : (
+          <>
+            <div className="pipeline-track" role="img" aria-label={`Pipeline: ${overview.pipeline.map((p) => `${p.stage} ${p.count}`).join(", ")}`}>
+              {overview.pipeline.map((p) => (
+                <i key={p.stage} style={{ width: `${overview.totalReqs > 0 ? (p.count / overview.totalReqs) * 100 : 0}%`, background: stageColor(p.stage) }} />
+              ))}
+            </div>
+            <div className="pipeline-steps">
+              {overview.pipeline.map((p) => (
+                <span className="pipeline-step" key={p.stage}><span className="dot" style={{ background: stageColor(p.stage) }} />{p.stage} <b>{p.count}</b></span>
+              ))}
+            </div>
+          </>
+        )}
+      </section>
 
       {configured === false && (
         <div className="setup">
@@ -1358,7 +1495,16 @@ export default function Dashboard() {
           </div>
           <button className="linkbtn" onClick={() => setNav("requisitions")}>View all requisitions →</button>
         </div>
-        {recentReqs.length === 0 && <p className="empty">No requisitions yet — add your first one.</p>}
+        {recentReqs.length === 0 && (
+          <div className="overview-empty">
+            <ReportEmptyArt kind="records" />
+            <div>
+              <h3>No requisitions yet</h3>
+              <p>Add your first requisition and it will show up here with its status and next step.</p>
+              <button className="btn" onClick={() => openReqForm({ source: "Facebook", status: "New", priority: "Medium", headcount: 1, receivedDate: new Date().toISOString().slice(0, 10) })}>+ Add your first requisition</button>
+            </div>
+          </div>
+        )}
         <div className="recentlist">
           {recentReqs.map((r) => {
             const f = reqFlow(r);

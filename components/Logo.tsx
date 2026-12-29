@@ -3,8 +3,8 @@ import { useId, type CSSProperties } from "react";
 /**
  * The PR Partner mark: a geometric "P" — a stem plus a ring (a link).
  * It reads as "P" for Partner, and the ring is the connection between
- * two partners. White glyph on the Programming Hero gradient tile
- * (violet #9F39F5 → magenta #B92ECC → coral #E3228D → #E6316C).
+ * two partners. White glyph on the premium green gradient tile
+ * (forest #0B6B3A → #15803D → emerald #16A34A → #059669).
  * Drawn chunky on purpose so it stays legible at 40px in the sidebar
  * and at 16px as a favicon. No animation.
  */
@@ -14,10 +14,10 @@ export function LogoMark({ size = 40 }: { size?: number }) {
     <svg width={size} height={size} viewBox="0 0 48 48" aria-hidden="true">
       <defs>
         <linearGradient id={gid} x1="0" y1="0" x2="48" y2="48" gradientUnits="userSpaceOnUse">
-          <stop stopColor="#9F39F5" />
-          <stop offset="0.38" stopColor="#B92ECC" />
-          <stop offset="0.7" stopColor="#E3228D" />
-          <stop offset="1" stopColor="#E6316C" />
+          <stop stopColor="#0B6B3A" />
+          <stop offset="0.38" stopColor="#15803D" />
+          <stop offset="0.7" stopColor="#16A34A" />
+          <stop offset="1" stopColor="#059669" />
         </linearGradient>
       </defs>
       <rect width="48" height="48" rx="13" fill={`url(#${gid})`} />

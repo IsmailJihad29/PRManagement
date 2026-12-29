@@ -278,4 +278,17 @@ export interface StatsDTO {
   totalCandidates: number;
   placed: number;
   byStage: Record<string, number>;
+  /** Touchpoints of type "Visit" (all-time, not archived). */
+  companyVisits: number;
+  /** Distinct companies behind those visits (companyId, or the company
+      of the linked requisition / person when the visit has no companyId). */
+  companiesVisited: number;
+  /** Candidates with status "Shortlisted". */
+  shortlistingCandidates: number;
+  /** Candidates with status "Sent as Referral". */
+  referredCandidates: number;
+  /** Hired / placed candidates: Candidate status "Placed" plus distinct
+      candidates with a CandidateSubmission status "Hired" who are not
+      already counted as Placed (so nobody is counted twice). */
+  hiredCount: number;
 }
