@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
 import type { ActivityDTO, CandidateDTO, CompanyDTO, PersonDTO, RequisitionDTO, SessionUserDTO, StatsDTO, TaskDTO, TouchpointDTO } from "@/lib/types";
 import {
   buildTextReport,
@@ -177,9 +177,9 @@ function ReportEmptyArt({ kind }: { kind: "conversations" | "records" | "filters
 // No emoji, no external images.
 function OverviewHeroArt() {
   return (
-    <svg width="260" height="140" viewBox="0 0 260 140" fill="none" stroke="#16213A" strokeWidth={2.5} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className="overview-art-svg">
-      <circle cx="222" cy="26" r="14" stroke="#F2B705" />
-      <path d="M222 6v6M222 40v6M202 26h6M236 26h6" stroke="#F2B705" strokeWidth={2} />
+    <svg width="300" height="162" viewBox="0 0 260 140" fill="none" stroke="#16213A" strokeWidth={2.5} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className="overview-art-svg">
+      <circle cx="222" cy="26" r="14" stroke="#C6F135" />
+      <path d="M222 6v6M222 40v6M202 26h6M236 26h6" stroke="#C6F135" strokeWidth={2} />
       <path d="M28 128V62l34-16 34 16v66" />
       <path d="M28 128h68" />
       <path d="M44 78h.01M62 78h.01M80 78h.01M44 96h.01M62 96h.01M80 96h.01" strokeWidth={3} />
@@ -188,9 +188,78 @@ function OverviewHeroArt() {
       <path d="M180 62h.01M198 62h.01M216 62h.01M180 82h.01M198 82h.01M216 82h.01M180 102h.01M198 102h.01M216 102h.01" strokeWidth={3} />
       <path d="M96 84c14-12 34-12 48 0" stroke="#7C9CF5" />
       <path d="M132 66l8 8 14-16" stroke="#7C9CF5" strokeWidth={3} />
-      <path d="M118 128c0-14 6-22 14-26 0 10-4 20-14 26z" stroke="#7CB342" />
-      <path d="M118 128c0-10-5-16-12-19 1 8 4 15 12 19z" stroke="#7CB342" />
-      <path d="M12 128h236" stroke="#7CB342" strokeWidth={2} />
+      <path d="M118 128c0-14 6-22 14-26 0 10-4 20-14 26z" stroke="#3F6212" />
+      <path d="M118 128c0-10-5-16-12-19 1 8 4 15 12 19z" stroke="#3F6212" />
+      <path d="M12 128h236" stroke="#3F6212" strokeWidth={2} />
+    </svg>
+  );
+}
+
+// Small live progress ring for an overview card: the % is a fraction of
+// live data (never invented). Stroke-only, palette colours only.
+function MiniRing({ pct, color, label }: { pct: number; color: string; label: string }) {
+  const r = 15.5;
+  const c = 2 * Math.PI * r;
+  const p = Math.max(0, Math.min(100, Math.round(pct)));
+  return (
+    <svg width="40" height="40" viewBox="0 0 40 40" role="img" aria-label={label} className="miniring">
+      <circle cx="20" cy="20" r={r} fill="none" stroke="rgba(22,33,58,.10)" strokeWidth={4} />
+      <circle cx="20" cy="20" r={r} fill="none" stroke={color} strokeWidth={4} strokeLinecap="round" strokeDasharray={`${(p / 100) * c} ${c}`} transform="rotate(-90 20 20)" />
+      <text x="20" y="24" textAnchor="middle" fontSize="10" fontWeight="800" fill="#16213A">{p}%</text>
+    </svg>
+  );
+}
+
+// Small spot illustrations for empty states and the needs-contact banner.
+// Same hand-drawn stroke style as ReportEmptyArt / OverviewHeroArt:
+// periwinkle #4A63D8 + soft #C3D2F7, lime #A8E10C accents only.
+function SpotArt({ kind, width = 140, height = 96 }: { kind: "people" | "candidates" | "companies" | "requisitions" | "search" | "calendar"; width?: number; height?: number }) {
+  const blue = "#4A63D8";
+  const soft = "#C3D2F7";
+  const lime = "#A8E10C";
+  const limeDark = "#3F6212";
+  const common = { fill: "none", stroke: blue, strokeWidth: 2, strokeLinecap: "round" as const, strokeLinejoin: "round" as const };
+  return (
+    <svg width={width} height={height} viewBox="0 0 140 96" {...common} aria-hidden="true">
+      {kind === "people" && (<>
+        <circle cx="48" cy="34" r="13" />
+        <path d="M24 80c2-15 12-24 24-24s22 9 24 24" />
+        <rect x="84" y="24" width="42" height="28" rx="9" stroke={soft} />
+        <path d="M96 52l-4 11 13-11" stroke={soft} />
+        <path d="M94 38h22" stroke={lime} strokeWidth={2.5} />
+      </>)}
+      {kind === "candidates" && (<>
+        <circle cx="56" cy="36" r="14" />
+        <path d="M30 82c2-16 13-26 26-26s24 10 26 26" />
+        <circle cx="106" cy="30" r="17" fill="#F2FBE0" stroke={lime} />
+        <path d="M98 30l6 6 12-12" stroke={limeDark} strokeWidth={2.5} />
+      </>)}
+      {kind === "companies" && (<>
+        <path d="M28 84V32l26-13 26 13v52" />
+        <path d="M28 84h52" />
+        <path d="M42 46h.01M54 46h.01M66 46h.01M42 60h.01M54 60h.01M66 60h.01" strokeWidth={3} />
+        <circle cx="106" cy="34" r="11" stroke={lime} />
+        <path d="M114 42l12 12" stroke={lime} />
+      </>)}
+      {kind === "requisitions" && (<>
+        <rect x="26" y="36" width="58" height="42" rx="9" />
+        <path d="M48 36v-6a8 8 0 0 1 8-8h0a8 8 0 0 1 8 8v6" />
+        <path d="M26 54h58" />
+        <circle cx="106" cy="68" r="15" fill="#F2FBE0" stroke={lime} />
+        <path d="M106 61v14M99 68h14" stroke={limeDark} strokeWidth={2.5} />
+      </>)}
+      {kind === "search" && (<>
+        <circle cx="58" cy="44" r="24" />
+        <path d="M76 62l18 18" />
+        <path d="M48 44h20M58 34v20" stroke={soft} strokeWidth={2.5} />
+        <path d="M104 26h16M104 36h10" stroke={lime} strokeWidth={2.5} />
+      </>)}
+      {kind === "calendar" && (<>
+        <rect x="28" y="26" width="66" height="56" rx="9" />
+        <path d="M28 42h66" />
+        <path d="M44 26v-8M78 26v-8" />
+        <path d="M48 60l7 7 13-13" stroke={lime} strokeWidth={2.5} />
+      </>)}
     </svg>
   );
 }
@@ -248,6 +317,16 @@ function stageColor(s: string) {
   // periwinkle blue and lime alternate, Placed is dark navy, Closed gray.
   const m: Record<string, string> = { New: "#7C9CF5", Contacting: "#C6F135", Booked: "#7C9CF5", Shortlisting: "#C6F135", Referred: "#7C9CF5", Placed: "#16213A", Closed: "#6B7280" };
   return m[s] || "#6B7280";
+}
+// Pipeline journey node: one icon per stage, and the icon colour that
+// reads on that stage's segment colour (lime bg → navy icon, navy bg → lime icon).
+function stageIcon(s: string): "plus" | "chat" | "check" | "search" | "arrow" | "star" | "flag" {
+  const m: Record<string, "plus" | "chat" | "check" | "search" | "arrow" | "star"> = { New: "plus", Contacting: "chat", Booked: "check", Shortlisting: "search", Referred: "arrow", Placed: "star" };
+  return m[s] || "flag";
+}
+function stageIconColor(s: string) {
+  const m: Record<string, string> = { New: "#fff", Contacting: "#16213A", Booked: "#fff", Shortlisting: "#16213A", Referred: "#fff", Placed: "#C6F135", Closed: "#fff" };
+  return m[s] || "#fff";
 }
 // Company names match case-insensitively, ignoring extra spaces —
 // "BJIT", "bjit" and " BJIT " are the same company. Same rule the
@@ -1149,11 +1228,41 @@ export default function Dashboard() {
       referred: stageCount("Referred") + referredCandidates,
       referredCandidates, referredReqs: stageCount("Referred"),
       hiredCount, placedCandidates, placedReqs: stageCount("Placed"),
+      closedCount: stageCount("Closed"),
       companiesEngaged: companies.length,
       activePartners: partneredCount,
+      // Live progress-ring fractions per card (0–100). Each is a share of
+      // live data: visited / engaged, active / total requisitions,
+      // shortlisted / all candidates, referred / all candidates,
+      // placed / (referred + placed), partners / engaged.
+      ring: {
+        visits: companies.length > 0 ? (companiesVisited / companies.length) * 100 : 0,
+        requisitions: totalReqs > 0 ? ((totalReqs - stageCount("Closed")) / totalReqs) * 100 : 0,
+        sorting: candidates.length > 0 ? (shortlistingCandidates / candidates.length) * 100 : 0,
+        referred: candidates.length > 0 ? (referredCandidates / candidates.length) * 100 : 0,
+        hired: referredCandidates + placedCandidates > 0 ? (placedCandidates / (referredCandidates + placedCandidates)) * 100 : 0,
+        companies: companies.length > 0 ? (partneredCount / companies.length) * 100 : 0,
+      },
       pipeline,
     };
   }, [stats, reqs, allTouch, candidates, companies, partneredCount, reqById, personById]);
+
+  // Hero greeting: time-aware ("Good morning/afternoon/evening") from the
+  // client clock, and today's date — both live, never invented.
+  const greetingHour = new Date().getHours();
+  const greeting = greetingHour < 12 ? "Good morning" : greetingHour < 17 ? "Good afternoon" : "Good evening";
+  const todayLabel = new Date().toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long", year: "numeric" });
+
+  // Attention strip: the four things that need action today, from live
+  // data only. API follow-up counts win when present; the Today memo is
+  // the fallback. Total 0 → the strip shows one "All clear" tile.
+  const attention = useMemo(() => {
+    const overdue = stats?.followUpsOverdue ?? today.overdue.length;
+    const dueToday = stats?.followUpsDue ?? today.dueToday.length;
+    const waiting = today.waiting.length;
+    const contact = needsContact.length;
+    return { overdue, dueToday, waiting, contact, total: overdue + dueToday + waiting + contact };
+  }, [stats, today, needsContact]);
   const statusCounts = useMemo(() => {
     const m: Record<string, number> = {};
     for (const p of people) m[p.connectionStatus] = (m[p.connectionStatus] || 0) + 1;
@@ -1375,16 +1484,57 @@ export default function Dashboard() {
       {nav === "dashboard" && (
         <>
       <section className="overview-hero">
-        <div>
-          <div className="kicker">PR · Partner Relation Management</div>
-          <h1>Hi, welcome back</h1>
-          <p className="hero-sub">Here&rsquo;s what needs your attention today — visits, requisitions, sorting, referrals and hires, all in one place.</p>
-          <div className="headsearch" style={{ marginTop: 16 }}>
-            <input placeholder="Search company, role, skill…" value={reqSearch} onChange={(e) => setReqSearch(e.target.value)} />
-            <button className="btn" onClick={() => openReqForm({ source: "Facebook", status: "New", priority: "Medium", headcount: 1, receivedDate: new Date().toISOString().slice(0, 10) })}>+ New requisition</button>
+        <div className="overview-hero-top">
+          <div>
+            <div className="kicker">PR · Partner Relation Management</div>
+            <div className="hero-date">{todayLabel}</div>
+            <h1>{greeting}, welcome back</h1>
+            <p className="hero-sub">Visits, requisitions, sorting, referrals and hires — everything about your partner companies, all in one place.</p>
+            <div className="headsearch" style={{ marginTop: 16 }}>
+              <input placeholder="Search company, role, skill…" value={reqSearch} onChange={(e) => setReqSearch(e.target.value)} />
+              <button className="btn" onClick={() => openReqForm({ source: "Facebook", status: "New", priority: "Medium", headcount: 1, receivedDate: new Date().toISOString().slice(0, 10) })}>+ New requisition</button>
+            </div>
           </div>
+          <div className="overview-art"><OverviewHeroArt /></div>
         </div>
-        <div className="overview-art"><OverviewHeroArt /></div>
+        {/* ---- ATTENTION — what needs action today, live data only.
+             Each tile goes to the right view. ---- */}
+        <div className="attention-strip">
+          <span className="attention-label">Needs your attention today</span>
+          {attention.total === 0 ? (
+            <div className="attention-item allclear">
+              <span className="attention-icontile"><Icon name="check" size={20} /></span>
+              <span><b>All clear</b><span className="attention-lbl">Nothing overdue, nothing waiting — you&rsquo;re on top of it.</span></span>
+            </div>
+          ) : (
+            <>
+              {attention.overdue > 0 && (
+                <button type="button" className="attention-item warn" onClick={() => { changeTemplate("followup"); setNav("reports"); window.scrollTo({ top: 0 }); }}>
+                  <span className="attention-icontile"><Icon name="clock" size={20} /></span>
+                  <span><b>{attention.overdue}</b><span className="attention-lbl">Follow-up{attention.overdue === 1 ? "" : "s"} overdue</span></span>
+                </button>
+              )}
+              {attention.dueToday > 0 && (
+                <button type="button" className="attention-item" onClick={() => { changeTemplate("followup"); setNav("reports"); window.scrollTo({ top: 0 }); }}>
+                  <span className="attention-icontile"><Icon name="calendar" size={20} /></span>
+                  <span><b>{attention.dueToday}</b><span className="attention-lbl">Follow-up{attention.dueToday === 1 ? "" : "s"} due today</span></span>
+                </button>
+              )}
+              {attention.waiting > 0 && (
+                <button type="button" className="attention-item" onClick={() => { changeTemplate("followup"); setNav("reports"); window.scrollTo({ top: 0 }); }}>
+                  <span className="attention-icontile"><Icon name="chat" size={20} /></span>
+                  <span><b>{attention.waiting}</b><span className="attention-lbl">Waiting for a reply</span></span>
+                </button>
+              )}
+              {attention.contact > 0 && (
+                <button type="button" className="attention-item" onClick={() => { setNav("people"); setShowToEstablish(true); setPersonStatus(""); window.scrollTo({ top: 0 }); }}>
+                  <span className="attention-icontile"><Icon name="alert" size={20} /></span>
+                  <span><b>{attention.contact}</b><span className="attention-lbl">{attention.contact === 1 ? "Company needs" : "Companies need"} a contact person</span></span>
+                </button>
+              )}
+            </>
+          )}
+        </div>
       </section>
 
       {needsContact.length > 0 && (
@@ -1395,6 +1545,7 @@ export default function Dashboard() {
               <b>{needsContact.length} {needsContact.length === 1 ? "company needs" : "companies need"} a contact person</b>
               <span className="needscontact-sub"> — {needsContact.map((r) => `${r.company} (${r.role})`).join(", ")} — Step 2: find who to contact at each company before you can follow up or book it.</span>
             </div>
+            <div className="needscontact-art"><SpotArt kind="companies" width={120} height={82} /></div>
           </div>
           <div className="needscontact-btns">
             {needsContact.map((r) => (
@@ -1409,49 +1560,69 @@ export default function Dashboard() {
            shown twice). Each card: icon tile + big number + label + subtext. ---- */}
       <div className="overview-grid">
         <div className="overview-card">
-          <span className="overview-icontile"><Icon name="pin" size={22} /></span>
+          <div className="overview-cardtop">
+            <span className="overview-icontile tile-blue"><Icon name="pin" size={22} /></span>
+            <MiniRing pct={overview.ring.visits} color="#7C9CF5" label={`${Math.round(overview.ring.visits)}% of engaged companies visited`} />
+          </div>
           <div className="n">{overview.companyVisits}</div>
           <div className="l">Company visits</div>
           <div className={overview.companyVisits === 0 ? "s zero" : "s"}>{overview.companiesVisited > 0 ? `${overview.companiesVisited} ${overview.companiesVisited === 1 ? "company" : "companies"} visited` : "No visits logged yet — log your first visit"}</div>
         </div>
         <div className="overview-card">
-          <span className="overview-icontile"><Icon name="briefcase" size={22} /></span>
+          <div className="overview-cardtop">
+            <span className="overview-icontile"><Icon name="briefcase" size={22} /></span>
+            <MiniRing pct={overview.ring.requisitions} color="#3F6212" label={`${Math.round(overview.ring.requisitions)}% of requisitions still open`} />
+          </div>
           <div className="n">{overview.totalReqs}</div>
           <div className="l">Requisitions collected</div>
           <div className={overview.totalReqs === 0 ? "s zero" : "s"}>{overview.totalReqs > 0 ? `${overview.newCount} new · ${overview.contactingCount} contacting` : "No requisitions yet — add your first one"}</div>
         </div>
         <div className="overview-card">
-          <span className="overview-icontile"><Icon name="users" size={22} /></span>
+          <div className="overview-cardtop">
+            <span className="overview-icontile tile-blue"><Icon name="users" size={22} /></span>
+            <MiniRing pct={overview.ring.sorting} color="#7C9CF5" label={`${Math.round(overview.ring.sorting)}% of candidates shortlisted`} />
+          </div>
           <div className="n">{overview.sorting}</div>
           <div className="l">Candidates sorting</div>
           <div className={overview.sorting === 0 ? "s zero" : "s"}>{overview.sorting > 0 ? `${overview.shortlistingCandidates} candidates shortlisted · ${overview.shortlistingReqs} requisitions in Shortlisting` : "Nothing in Shortlisting yet — shortlist a candidate"}</div>
         </div>
         <div className="overview-card">
-          <span className="overview-icontile"><Icon name="arrow" size={22} /></span>
+          <div className="overview-cardtop">
+            <span className="overview-icontile"><Icon name="arrow" size={22} /></span>
+            <MiniRing pct={overview.ring.referred} color="#3F6212" label={`${Math.round(overview.ring.referred)}% of candidates referred`} />
+          </div>
           <div className="n">{overview.referred}</div>
           <div className="l">Referred</div>
           <div className={overview.referred === 0 ? "s zero" : "s"}>{overview.referred > 0 ? `${overview.referredCandidates} candidates sent · ${overview.referredReqs} requisitions referred` : "No referrals sent yet — send your first referral"}</div>
         </div>
         <div className="overview-card">
-          <span className="overview-icontile"><Icon name="star" size={22} /></span>
+          <div className="overview-cardtop">
+            <span className="overview-icontile tile-navy"><Icon name="star" size={22} /></span>
+            <MiniRing pct={overview.ring.hired} color="#3F6212" label={`${Math.round(overview.ring.hired)}% of referred candidates placed`} />
+          </div>
           <div className="n">{overview.hiredCount}</div>
           <div className="l">Hired / Placed</div>
           <div className={overview.hiredCount === 0 ? "s zero" : "s"}>{overview.hiredCount > 0 ? `${overview.placedCandidates} candidates placed · ${overview.placedReqs} requisitions placed` : "No hires yet — the first placement will show here"}</div>
         </div>
         <div className="overview-card">
-          <span className="overview-icontile"><Icon name="building" size={22} /></span>
+          <div className="overview-cardtop">
+            <span className="overview-icontile tile-blue"><Icon name="building" size={22} /></span>
+            <MiniRing pct={overview.ring.companies} color="#7C9CF5" label={`${Math.round(overview.ring.companies)}% of companies are active partners`} />
+          </div>
           <div className="n">{overview.companiesEngaged}</div>
           <div className="l">Companies engaged</div>
           <div className={overview.companiesEngaged === 0 ? "s zero" : "s"}>{overview.companiesEngaged > 0 ? `${overview.activePartners} active partners` : "No companies yet — add your first requisition"}</div>
         </div>
       </div>
 
-      {/* ---- PIPELINE — New → Contacting → Booked → Shortlisting → Referred → Placed, live counts ---- */}
+      {/* ---- PIPELINE JOURNEY — connected steps New → Placed, live counts.
+           A step is a button: it opens the Requisitions view filtered to that stage. ---- */}
       <section className="card pipeline-card">
         <div className="sectionhead">
+          <span className="sect-icontile"><Icon name="chart" size={20} /></span>
           <div>
             <h2>Pipeline — where every requisition stands</h2>
-            <p className="sub">Live counts from the requisitions you have collected.</p>
+            <p className="sub">Live counts from the requisitions you have collected. Click a step to see those requisitions.</p>
           </div>
         </div>
         {overview.totalReqs === 0 ? (
@@ -1470,9 +1641,16 @@ export default function Dashboard() {
                 <i key={p.stage} style={{ width: `${overview.totalReqs > 0 ? (p.count / overview.totalReqs) * 100 : 0}%`, background: stageColor(p.stage) }} />
               ))}
             </div>
-            <div className="pipeline-steps">
-              {overview.pipeline.map((p) => (
-                <span className="pipeline-step" key={p.stage}><span className="dot" style={{ background: stageColor(p.stage) }} />{p.stage} <b>{p.count}</b></span>
+            <div className="pipe-journey">
+              {overview.pipeline.map((p, i) => (
+                <Fragment key={p.stage}>
+                  {i > 0 && <span className="pipe-connector" aria-hidden="true" />}
+                  <button type="button" className="pipe-node" onClick={() => { setStageFilter(p.stage); setNav("requisitions"); window.scrollTo({ top: 0 }); }} title={`Show ${p.stage} requisitions`}>
+                    <span className="pipe-circle" style={{ background: stageColor(p.stage), color: stageIconColor(p.stage) }}><Icon name={stageIcon(p.stage)} size={20} /></span>
+                    <span className="pipe-label">{p.stage}</span>
+                    <b className="pipe-count">{p.count}</b>
+                  </button>
+                </Fragment>
               ))}
             </div>
           </>
@@ -1491,6 +1669,7 @@ export default function Dashboard() {
       {/* ---- RECENTLY ADDED — the 5 newest requisitions ---- */}
       <section className="card">
         <div className="sectionhead">
+          <span className="sect-icontile"><Icon name="briefcase" size={20} /></span>
           <div>
             <h2>Recently added</h2>
             <p className="sub">The newest requisitions — click one to see its status and next step.</p>
@@ -1528,13 +1707,22 @@ export default function Dashboard() {
       {isAdmin && authEnabled && (
         <section className="card">
           <div className="sectionhead">
+            <span className="sect-icontile"><Icon name="users" size={20} /></span>
             <div>
               <h2>Users</h2>
               <p className="sub">Who can sign in. Admins can do everything; Members can create and update records but cannot archive, import, export, or manage users.</p>
             </div>
             <button className="btn" onClick={() => { closeAllModals(); setUserForm({ name: "", email: "", password: "", role: "Member" }); }}>+ Add user</button>
           </div>
-          {users.length === 0 && <p className="empty">No users yet.</p>}
+          {users.length === 0 && (
+            <div className="overview-empty">
+              <SpotArt kind="people" />
+              <div>
+                <h3>No users yet</h3>
+                <p>Add a user above — Admins can do everything; Members can create and update records.</p>
+              </div>
+            </div>
+          )}
           {users.map((u) => (
             <div key={u.id} className="recentrow">
               <div>
@@ -1652,6 +1840,7 @@ export default function Dashboard() {
       {nav === "reports" && (
         <section className="card anchor" id="reports">
           <div className="sectionhead">
+            <span className="sect-icontile"><Icon name="chart" size={20} /></span>
             <div>
               <h2>Reports</h2>
               <p className="sub">What did you do — people talked to, requisitions in, booked, resumes shortlisted. Pick a report, a period and filters; click any number to see the records behind it.</p>
@@ -1834,7 +2023,10 @@ export default function Dashboard() {
                 <h3>Cohort conversion</h3>
                 <p className="sub">Of the requisitions collected in this period…</p>
                 {cohort == null || numOr(cohort.cohortSize) === 0 ? (
-                  <p className="meta" style={{ margin: 0 }}>Collected: — · Booked: — · Referred: — · Placed: — (no requisitions were collected in this period, so there is nothing to convert yet).</p>
+                  <div className="cohort-empty">
+                    <SpotArt kind="requisitions" width={96} height={66} />
+                    <p>Collected: — · Booked: — · Referred: — · Placed: — (no requisitions were collected in this period, so there is nothing to convert yet).</p>
+                  </div>
                 ) : (
                   <div className="cohortrow">
                     <div className="cohortstat"><b>{numOr(cohort.cohortSize)}</b><span>Collected</span></div>
@@ -1896,6 +2088,7 @@ export default function Dashboard() {
       {nav === "companies" && (
         <section className="card anchor" id="companies">
           <div className="sectionhead">
+            <span className="sect-icontile"><Icon name="building" size={20} /></span>
             <div>
               <h2>Companies</h2>
               <p className="sub">One profile per company — every requisition, contact and placement, plus Active Partner vs Dormant.</p>
@@ -1927,7 +2120,16 @@ export default function Dashboard() {
               </div>
             ))}
           </div>
-          {filteredCompanies.length === 0 && <p className="empty">No companies yet — add a requisition or a person first.</p>}
+          {filteredCompanies.length === 0 && (
+            <div className="overview-empty">
+              <SpotArt kind="companies" />
+              <div>
+                <h3>No companies yet</h3>
+                <p>Add a requisition or a person first — every company you engage with gets a profile here.</p>
+                <button className="btn" onClick={() => openReqForm({ source: "Facebook", status: "New", priority: "Medium", headcount: 1, receivedDate: new Date().toISOString().slice(0, 10) })}>+ Add your first requisition</button>
+              </div>
+            </div>
+          )}
         </section>
       )}
 
@@ -1935,6 +2137,7 @@ export default function Dashboard() {
       {nav === "people" && (
       <section id="people" className="card anchor">
         <div className="sectionhead">
+          <span className="sect-icontile"><Icon name="users" size={20} /></span>
           <div>
             <h2>People &amp; Connections</h2>
             <p className="sub">Every contact person across all companies — find them, connect with them, keep the relationship warm. Click a card to see their full conversation history.</p>
@@ -1998,14 +2201,26 @@ export default function Dashboard() {
             );
           })}
         </div>
-        {filteredPeople.length === 0 && <p className="empty">No people match. Add a contact person for a company — even before there is a requisition.</p>}
+        {filteredPeople.length === 0 && (
+          <div className="overview-empty">
+            <SpotArt kind="people" />
+            <div>
+              <h3>No people match</h3>
+              <p>Add a contact person for a company — even before there is a requisition.</p>
+              <button className="btn" onClick={() => openPersonForm({ connectionStatus: "To Find" })}>+ Add person</button>
+            </div>
+          </div>
+        )}
       </section>)}
 
       {/* ---- REQUISITIONS — its own view, New first ---- */}
       {nav === "requisitions" && (
       <section id="requisitions" className="anchor">
         <div className="viewhead">
-          <h1>Requisitions</h1>
+          <div style={{ display: "flex", gap: 12, alignItems: "center" }}>
+            <span className="sect-icontile"><Icon name="briefcase" size={20} /></span>
+            <h1>Requisitions</h1>
+          </div>
           <button className="btn" onClick={() => openReqForm({ source: "Facebook", status: "New", priority: "Medium", headcount: 1, receivedDate: new Date().toISOString().slice(0, 10) })}>+ New requisition</button>
         </div>
         <div className="stagetabs" role="tablist" aria-label="Filter requisitions by stage">
@@ -2139,12 +2354,14 @@ export default function Dashboard() {
           <div className="emptycard">
             {reqs.length === 0 ? (
               <>
+                <SpotArt kind="requisitions" />
                 <h3>No requisitions yet</h3>
                 <p>Add your first one — where did it come from, who&apos;s the contact, what role do they need filled?</p>
                 <button className="btn" onClick={() => openReqForm({ source: "Facebook", status: "New", priority: "Medium", headcount: 1, receivedDate: new Date().toISOString().slice(0, 10) })}>+ Add requisition</button>
               </>
             ) : (
               <>
+                <SpotArt kind="search" />
                 <h3>No requisitions in {stageFilter === "All" ? "this filter" : stageFilter}</h3>
                 <p>Try a different stage, search or source.</p>
                 <button className="btn secondary" onClick={() => { setStageFilter("All"); setReqSearch(""); setSource(""); }}>Show all requisitions</button>
@@ -2158,6 +2375,7 @@ export default function Dashboard() {
       {nav === "candidates" && (
       <section id="candidates" className="card anchor">
         <div className="sectionhead">
+          <span className="sect-icontile"><Icon name="person" size={20} /></span>
           <div>
             <h2>Candidates</h2>
             <p className="sub">Shortlist candidates for a requisition and track them to referral and placement. Open a requisition to see which candidates match its skills.</p>
@@ -2186,7 +2404,16 @@ export default function Dashboard() {
             </tbody>
           </table>
         </div>
-        {filteredCands.length === 0 && <p className="empty">No candidates yet.</p>}
+        {filteredCands.length === 0 && (
+          <div className="overview-empty">
+            <SpotArt kind="candidates" />
+            <div>
+              <h3>No candidates yet</h3>
+              <p>Shortlist a candidate for a requisition and they will show up here, on the way to referral and placement.</p>
+              <button className="btn" onClick={() => openCandForm({ status: "Shortlisted" })}>+ Add candidate</button>
+            </div>
+          </div>
+        )}
       </section>)}
         </>
       )}

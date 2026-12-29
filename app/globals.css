@@ -34,7 +34,8 @@
    card content at 24+16px (the card border is the anchor).
    GRADIENT TEXT: at most ONE number per section carries it
    (.stagecard.grad .n / .kpicard.grad .n); all other numbers
-   are solid ink #16213A. NO animations anywhere (user preference).
+   are solid ink #16213A. Hover lift only: 150ms ease on cards/rows
+   (premium layout pass, 2026-12-29); no other animation.
    ============================================================ */
 :root{
   color-scheme:light;
@@ -691,6 +692,8 @@ table.recordstable{min-width:680px}
   .stagecards{grid-template-columns:repeat(2,1fr)}
   .page{padding:24px 16px 40px}
   .dashhead h1,.viewhead h1{font-size:28px}
+  .overview-hero{padding:20px 16px}
+  .overview-hero h1{font-size:32px}
   .grid2{grid-template-columns:1fr}
   .toolbar{position:static}
   .anchor{scroll-margin-top:72px}
@@ -726,36 +729,87 @@ table.recordstable{min-width:680px}
    Dashboard overview (sky + lime re-theme, 2026-12-29)
    Hero + 6 illustrated overview cards + pipeline progress.
    ============================================================ */
-.overview-hero{background:rgba(255,255,255,.72);border:1px solid rgba(255,255,255,.85);border-radius:var(--radius-lg);padding:24px;color:var(--ink);display:flex;gap:24px;align-items:center;justify-content:space-between;margin-bottom:16px;box-shadow:var(--shadow-md);overflow:hidden;backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px)}
+/* ---- Hero centrepiece: lime top accent, bigger greeting, today's date,
+   and the attention strip along the bottom edge. ---- */
+.overview-hero{background:rgba(255,255,255,.72);border:1px solid rgba(255,255,255,.85);border-radius:var(--radius-lg);padding:28px 28px 24px;color:var(--ink);margin-bottom:24px;box-shadow:var(--shadow-md);overflow:hidden;backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px);position:relative}
+.overview-hero::before{content:"";position:absolute;top:0;left:0;right:0;height:6px;background:var(--accent-gradient)}
+.overview-hero-top{display:flex;gap:24px;align-items:center;justify-content:space-between}
 .overview-hero .kicker{background:none;color:var(--periwinkle-dark);margin-bottom:8px}
-.overview-hero h1{font-size:32px;line-height:1.15;margin:0;font-weight:800;letter-spacing:-.01em;color:var(--ink)}
+.hero-date{color:var(--periwinkle-dark);font-size:13px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;margin-bottom:8px}
+.overview-hero h1{font-size:40px;line-height:1.1;margin:0;font-weight:800;letter-spacing:-.02em;color:var(--ink)}
 .overview-hero .hero-sub{color:var(--muted);font-size:15px;max-width:520px}
+/* ---- Attention strip: live "needs your attention today" tiles inside
+   the hero. Each tile is a button to the right view; the all-clear tile
+   is a plain (non-clickable) state. Counts come from live data only. ---- */
+.attention-strip{margin-top:24px;padding-top:20px;border-top:1px solid var(--line);display:flex;gap:12px;align-items:stretch;flex-wrap:wrap}
+.attention-label{align-self:center;font-size:13px;font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);margin-right:4px}
+.attention-item{flex:1 1 180px;display:flex;gap:12px;align-items:center;text-align:left;background:var(--surface-2);border:1px solid var(--line);border-radius:var(--radius);padding:12px 16px;cursor:pointer;color:var(--ink);transition:transform .15s ease,box-shadow .15s ease,border-color .15s ease}
+.attention-item:hover{border-color:var(--accent);box-shadow:var(--shadow-md);transform:translateY(-2px)}
+.attention-icontile{width:40px;height:40px;border-radius:12px;background:var(--periwinkle-soft);color:var(--periwinkle-dark);display:flex;align-items:center;justify-content:center;flex-shrink:0}
+.attention-item.warn .attention-icontile{background:var(--amber-soft);color:var(--stage-contacting)}
+.attention-item b{font-size:20px;font-weight:800;line-height:1.1;display:block}
+.attention-item .attention-lbl{font-size:13px;color:var(--muted);font-weight:600;line-height:1.35;display:block}
+.attention-item.allclear{cursor:default;background:var(--accent-soft)}
+.attention-item.allclear:hover{border-color:var(--line);box-shadow:none;transform:none}
+.attention-item.allclear .attention-icontile{background:var(--accent);color:#16213A}
+@media(max-width:640px){.attention-label{flex-basis:100%;margin-bottom:4px}}
 .overview-hero .headsearch input{background:#fff;border-color:var(--line-strong);color:var(--ink)}
 .overview-hero .headsearch input::placeholder{color:var(--muted)}
 .overview-hero .btn{background:var(--accent-gradient);color:#16213A;box-shadow:0 2px 12px rgba(140,180,20,.35)}
 .overview-hero .btn:hover{filter:brightness(1.04)}
 .overview-art{flex:0 0 auto;display:flex;align-items:center;justify-content:center}
 @media(max-width:900px){.overview-art{display:none}}
-.overview-grid{display:grid;grid-template-columns:repeat(6,1fr);gap:16px;margin-bottom:16px}
+.overview-grid{display:grid;grid-template-columns:repeat(6,1fr);gap:16px;margin-bottom:24px}
 @media(max-width:1100px){.overview-grid{grid-template-columns:repeat(3,1fr)}}
 @media(max-width:640px){.overview-grid{grid-template-columns:repeat(2,1fr)}}
 @media(max-width:520px){.overview-grid{grid-template-columns:1fr}}
-.overview-card{background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);padding:16px;box-shadow:var(--shadow);display:flex;flex-direction:column;gap:8px;min-height:132px}
-.overview-card:hover{border-color:var(--accent)}
+/* ---- Overview cards: icon tile + live progress ring on top, big number,
+   label, subtext. Tiles vary per card (lime / periwinkle / navy) so the
+   six cards read as designed, not as a plain grid of numbers. ---- */
+.overview-card{background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);padding:20px;box-shadow:var(--shadow);display:flex;flex-direction:column;gap:8px;min-height:158px;transition:transform .15s ease,box-shadow .15s ease,border-color .15s ease}
+.overview-card:hover{border-color:var(--accent);transform:translateY(-2px);box-shadow:var(--shadow-md)}
+.overview-cardtop{display:flex;align-items:flex-start;justify-content:space-between;gap:8px}
 .overview-icontile{width:44px;height:44px;border-radius:12px;background:var(--accent);color:#16213A;display:flex;align-items:center;justify-content:center;flex-shrink:0}
+.overview-icontile.tile-blue{background:var(--periwinkle);color:#fff}
+.overview-icontile.tile-navy{background:var(--deep-navy);color:#C6F135}
 .overview-card.amber .overview-icontile{background:var(--periwinkle);color:#fff}
+.miniring{flex:0 0 auto}
 .overview-card .n{font-size:36px;font-weight:800;letter-spacing:-.02em;line-height:1.1;color:var(--ink)}
 .overview-card .l{font-size:13px;letter-spacing:.08em;color:var(--text-2);text-transform:uppercase;font-weight:700;line-height:1.4}
 .overview-card .s{font-size:13px;color:var(--muted);line-height:1.5}
 .overview-card .s.zero{color:var(--stage-contacting);font-weight:600}
-.pipeline-card{margin-bottom:16px}
-.pipeline-track{display:flex;height:14px;border-radius:999px;overflow:hidden;background:var(--surface-3);margin:16px 0 12px}
+.pipeline-card{margin-bottom:24px}
+.pipeline-track{display:flex;height:14px;border-radius:999px;overflow:hidden;background:var(--surface-3);margin:20px 0 24px}
 .pipeline-track i{display:block;height:100%}
-.pipeline-steps{display:flex;flex-wrap:wrap;gap:8px 16px}
-.pipeline-step{display:flex;align-items:center;gap:8px;font-size:13px;font-weight:600;color:var(--text-2)}
-.pipeline-step .dot{width:10px;height:10px;border-radius:50%;display:inline-block;flex:0 0 10px}
-.pipeline-step b{color:var(--ink);font-weight:800}
+/* ---- Pipeline journey: connected step nodes with an icon per stage,
+   live count under each label. A node is a button — it opens the
+   Requisitions view filtered to that stage. ---- */
+.pipe-journey{display:flex;align-items:flex-start}
+.pipe-node{flex:1;display:flex;flex-direction:column;align-items:center;gap:6px;background:none;border:0;padding:0;cursor:pointer;min-width:0;color:var(--text-2)}
+.pipe-circle{width:48px;height:48px;border-radius:50%;display:flex;align-items:center;justify-content:center;box-shadow:var(--shadow);transition:transform .15s ease,box-shadow .15s ease}
+.pipe-node:hover .pipe-circle{box-shadow:var(--shadow-md);transform:translateY(-2px)}
+.pipe-node:hover .pipe-label{color:var(--ink)}
+.pipe-connector{flex:1;height:2px;background:var(--line-strong);margin-top:24px;min-width:12px}
+.pipe-label{font-size:13px;font-weight:700;color:var(--text-2);text-align:center;line-height:1.3}
+.pipe-count{font-size:20px;font-weight:800;color:var(--ink);line-height:1.1}
+@media(max-width:640px){.pipe-journey{flex-wrap:wrap;row-gap:16px}.pipe-node{flex:1 1 28%}.pipe-connector{display:none}}
 .overview-empty{display:flex;gap:16px;align-items:center;background:var(--surface);border:1px dashed var(--accent-line);border-radius:var(--radius);padding:24px;margin-bottom:16px;box-shadow:var(--shadow)}
 .overview-empty h3{margin:0 0 8px;font-size:20px}
 .overview-empty p{margin:0 0 16px;color:var(--muted);font-size:14px;line-height:1.6}
 .needscontact-badge{display:flex;align-items:center;justify-content:center}
+.needscontact-art{flex:0 0 auto;display:flex;align-items:center}
+@media(max-width:900px){.needscontact-art{display:none}}
+
+/* ---- Premium layout pass (2026-12-29) ---- */
+/* Section-header icon tile: every main section opens with a small
+   periwinkle tile + title + subtext + action, so the page scans
+   top-to-bottom with one consistent rhythm. */
+.sect-icontile{width:40px;height:40px;flex:0 0 40px;border-radius:12px;background:var(--periwinkle-soft);color:var(--periwinkle-dark);display:flex;align-items:center;justify-content:center;margin-top:2px}
+/* Hover lift on clickable cards and rows: 150ms ease only. */
+.companycard,.personcard,.listrow,.req,.kpicard{transition:transform .15s ease,box-shadow .15s ease,border-color .15s ease}
+.companycard:hover,.personcard:hover,.listrow:hover,.req:hover,.kpicard:hover{transform:translateY(-2px);box-shadow:var(--shadow-md)}
+.recentrow{transition:background .15s ease}
+.recentrow:hover{background:var(--surface-2)}
+/* Compact illustrated empty row (cohort conversion, no records yet). */
+.cohort-empty{display:flex;gap:12px;align-items:center}
+.cohort-empty p{margin:0;color:var(--muted);font-size:13px;line-height:1.5}
